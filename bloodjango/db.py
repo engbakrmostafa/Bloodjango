@@ -46,7 +46,7 @@ def schema(path=None):
     path = path or APPDIR / "model.json"
     m = json.loads(path.read_text(encoding="utf8"))
     check(set(m) == {"model", "fields"} and type(m["fields"]) is list)
-    check(m["model"] not in ("schema", "studio", "audit"), "reserved route")
+    check(m["model"] not in ("schema", "studio", "audit", "control", "screen", "security"), "reserved route")
     for f in m["fields"]:
         expected = {"name", "kind", "limit", "unique"}
         if f["kind"] == "reference":

@@ -104,6 +104,7 @@ public final class MainActivity extends Activity {
                     }
                 }
                 JSONObject response=new JSONObject(data.toString());
+                if(!"bloodjango.screen/1".equals(response.optString("format")))throw new IOException();
                 JSONObject layout=response.getJSONObject("screen").getJSONObject("layout");
                 JSONArray rows=response.getJSONObject("items").getJSONArray("rows");
                 JSONArray columns=layout.getJSONArray("columns");
