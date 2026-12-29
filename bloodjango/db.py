@@ -128,7 +128,6 @@ class Session:
 
 @contextmanager
 def connect(write=False):
-    STATE.mkdir(exist_ok=True, mode=0o700)
     if PG:
         import psycopg
         from psycopg.rows import dict_row
@@ -198,6 +197,8 @@ def changes(old, new):
 
 
 def migrate():
+    if not PG:
+        STATE.mkdir(exist_ok=True, mode=0o700)
     entries = history()
     check(entries and schema(entries[-1]) == schema(), "run makemigrations first")
     with connect(True) as c:

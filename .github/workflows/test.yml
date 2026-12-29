@@ -34,3 +34,4 @@ jobs:
           python -m pip install playwright
           python -m playwright install --with-deps chromium --only-shell
           python tests/browser.py
+          python tests/browser.py --linked

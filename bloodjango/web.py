@@ -1,6 +1,7 @@
 """Single-process loopback browser adapter for the same resources as stdio."""
 
 import asyncio
+import sys
 import logging
 import secrets
 import time
@@ -260,6 +261,14 @@ def start(port, open_browser=False):
 
             webbrowser.open(f"http://127.0.0.1:{port}/")
 
+    # The loopback host only needs sockets. On Windows the proactor can call
+    # shutdown() after Chromium has already reset a closed tab's socket.
+    loop = asyncio.SelectorEventLoop() if sys.platform == "win32" else None
     web.run_app(
-        make_app(port), host="127.0.0.1", port=port, access_log=None, print=announce
+        make_app(port),
+        loop=loop,
+        host="127.0.0.1",
+        port=port,
+        access_log=None,
+        print=announce,
     )
