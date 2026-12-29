@@ -1,0 +1,47 @@
+name: Desktop clients
+on:
+  push:
+    paths: ['desktop/**', '.github/workflows/desktop.yml', 'bloodjango/static/icon-512.png']
+  pull_request:
+    paths: ['desktop/**', '.github/workflows/desktop.yml', 'bloodjango/static/icon-512.png']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: ./desktop/windows/build.ps1
+        shell: pwsh
+      - run: python desktop/tests/smoke.py dist/Bloodjango-Windows-x64/Bloodjango.exe
+      - uses: actions/upload-artifact@v6
+        with:
+          name: desktop-windows
+          path: dist/Bloodjango-Windows-x64.zip
+          if-no-files-found: error
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Install GTK development headers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev xvfb xauth
+      - run: bash desktop/linux/build.sh
+      - name: Install the package and navigate both screens
+        run: |
+          sudo apt-get install -y ./dist/Bloodjango-Linux-amd64.deb
+          xvfb-run -a python3 desktop/tests/smoke.py /usr/bin/bloodjango-desktop
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+      - uses: actions/upload-artifact@v6
+        with:
+          name: desktop-linux
+          path: dist/Bloodjango-Linux-amd64.deb
+          if-no-files-found: error

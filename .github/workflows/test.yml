@@ -1,5 +1,9 @@
 name: Local stack checks
-on: [push, pull_request]
+on:
+  push:
+    paths-ignore: ['desktop/**', '.github/workflows/desktop.yml']
+  pull_request:
+    paths-ignore: ['desktop/**', '.github/workflows/desktop.yml']
 permissions:
   contents: read
 jobs:
