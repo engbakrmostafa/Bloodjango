@@ -2,6 +2,7 @@
 import argparse, asyncio, json, math, os, secrets, shutil, socket, subprocess, sys, tempfile, time
 from pathlib import Path
 import platform
+from contextlib import ExitStack
 import aiohttp
 import django
 import pyotp
@@ -137,7 +138,8 @@ def main():
     for key in list(os.environ):
         if key.startswith("BJ_"):del os.environ[key]
     from cryptography.fernet import Fernet
-    with tempfile.TemporaryDirectory() as tmp:
+    with ExitStack() as cleanup:
+        tmp=cleanup.enter_context(tempfile.TemporaryDirectory())
         shutil.copytree(ROOT/"inventory",Path(tmp)/"inventory")
         os.environ.update(BJ_PROJECT=tmp,BJ_APP="inventory",BJ_LOAD_CHILD="1",BJ_MASTER_KEY=Fernet.generate_key().decode(),BJ_CACHE_SECONDS="60" if args.cached else "0")
         container=None
@@ -149,6 +151,12 @@ def main():
                     port=sock.getsockname()[1]
                 password=secrets.token_hex(24)
                 tmpdir=Path(tmp)
+                if os.name=="nt" and os.getenv("GITHUB_ACTIONS")=="true":
+                    # initdb drops the administrator token on Windows. Inherit the
+                    # runner checkout ACL instead of Python's admin-only temp ACL.
+                    tmpdir=ROOT/(".pg-ci-"+secrets.token_hex(10))
+                    tmpdir.mkdir(mode=0o755)
+                    cleanup.callback(shutil.rmtree,tmpdir)
                 pw=tmpdir/"password"
                 pw.write_text(password,encoding="ascii")
                 directory=str(tmpdir/"pgdata")

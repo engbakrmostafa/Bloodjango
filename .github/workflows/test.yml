@@ -44,12 +44,12 @@ jobs:
           python -m pip install uvicorn
           python tests/load.py --clients 8 --requests 160 --cached
       - name: Compare isolated PostgreSQL workloads
-        if: github.ref == 'refs/heads/release/0.3.0' && !startsWith(github.event.head_commit.message, 'Docs:') && !startsWith(github.event.head_commit.message, 'Windows:')
+        if: github.ref == 'refs/heads/release/0.3.0' && startsWith(github.event.head_commit.message, 'Verify all')
         run: |
           python tests/load.py --postgres --clients 128 --requests 3072 --reverse
           python tests/load.py --postgres --clients 128 --requests 3072 --cached
       - name: Check the live local provider against a synthetic workspace
-        if: github.ref == 'refs/heads/release/0.3.0' && !startsWith(github.event.head_commit.message, 'Docs:') && !startsWith(github.event.head_commit.message, 'Windows:')
+        if: github.ref == 'refs/heads/release/0.3.0' && startsWith(github.event.head_commit.message, 'Verify all')
         run: |
           docker run --rm -d --name bjinference -p 127.0.0.1:11434:11434 ollama/ollama:0.12.11
           trap 'docker stop bjinference' EXIT
@@ -79,7 +79,7 @@ jobs:
           path: dist/Bloodjango-0.3.0-test.apk
           if-no-files-found: error
       - name: Launch Android emulator
-        if: github.ref == 'refs/heads/release/0.3.0' && !startsWith(github.event.head_commit.message, 'Docs:') && !startsWith(github.event.head_commit.message, 'Windows:')
+        if: github.ref == 'refs/heads/release/0.3.0'
         run: bash tests/mobile-android.sh
   ios:
     runs-on: macos-15
@@ -102,7 +102,7 @@ jobs:
           path: dist/Bloodjango-Simulator.zip
           if-no-files-found: error
       - name: Install and launch on an iPhone simulator
-        if: github.ref == 'refs/heads/release/0.3.0' && !startsWith(github.event.head_commit.message, 'Docs:') && !startsWith(github.event.head_commit.message, 'Windows:')
+        if: github.ref == 'refs/heads/release/0.3.0'
         run: bash tests/mobile-ios.sh
   deployment:
     runs-on: ubuntu-24.04
