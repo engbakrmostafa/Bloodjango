@@ -1,9 +1,9 @@
 name: Desktop clients
 on:
   push:
-    paths: ['desktop/**', '.github/workflows/desktop.yml', 'bloodjango/static/icon-512.png']
+    paths: ['desktop/**', '.github/workflows/desktop.yml', 'bloodjango/static/icon-512.png', 'bloodjango/desktop.py', 'StartDesktop.cmd']
   pull_request:
-    paths: ['desktop/**', '.github/workflows/desktop.yml', 'bloodjango/static/icon-512.png']
+    paths: ['desktop/**', '.github/workflows/desktop.yml', 'bloodjango/static/icon-512.png', 'bloodjango/desktop.py', 'StartDesktop.cmd']
 permissions:
   contents: read
 jobs:
@@ -40,13 +40,31 @@ jobs:
           xvfb-run -a python3 desktop/tests/smoke.py /usr/bin/bloodjango-desktop
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install the pinned Linux toolchain
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/blood"
+          cd "$RUNNER_TEMP/blood"
+          curl -fLsS https://github.com/anomalyco/blood/releases/download/v0.0.26/blood-0.0.26-linux-x86_64.tar.gz -o tool.tar.gz
+          echo '48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6  tool.tar.gz' | sha256sum -c -
+          tar xzf tool.tar.gz
+          echo "$PWD" >> "$GITHUB_PATH"
+      - run: python -m pip install -r requirements.txt
+      - run: python manage.py build
+      - name: Launch the real local inventory server and shut it down with the client
+        run: xvfb-run -a python desktop/tests/live.py /usr/bin/bloodjango-desktop
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
       - uses: actions/upload-artifact@v6
         with:
           name: desktop-linux
           path: dist/Bloodjango-Linux-amd64.deb
           if-no-files-found: error
   macos:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v5

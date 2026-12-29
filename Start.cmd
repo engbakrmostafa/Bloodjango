@@ -12,7 +12,11 @@ if not exist ".venv\Scripts\python.exe" (
 if not exist "bj-core.exe" (
   .venv\Scripts\python.exe manage.py build || goto problem
 )
-.venv\Scripts\python.exe manage.py launch
+if "%~1"=="--desktop" (
+  .venv\Scripts\python.exe manage.py launch --desktop
+) else (
+  .venv\Scripts\python.exe manage.py launch
+)
 if errorlevel 1 goto problem
 exit /b
 :problem

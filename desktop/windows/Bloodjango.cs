@@ -103,7 +103,7 @@ internal sealed class Bloodjango : Form {
                     if(e.WebErrorStatus!=CoreWebView2WebErrorStatus.OperationCanceled)
                         Home("Unable to connect. Check the address, certificate or local server.");
                 } else if(smoke) {
-                    if(core.DocumentTitle!="Bloodjango Desktop Test")Environment.Exit(4);
+                    if(core.Source!=Local+(stage==0?"/":"/studio/"))Environment.Exit(4);
                     if(stage++==0)Go("/studio/"); else Environment.Exit(0);
                 }
             };

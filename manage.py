@@ -101,7 +101,6 @@ def main():
     for c in [
         "build",
         "test",
-        "launch",
         "check",
         "makemigrations",
         "migrate",
@@ -112,6 +111,7 @@ def main():
         "benchmark",
     ]:
         cmd.add_parser(c)
+    cmd.add_parser("launch").add_argument("--desktop",action="store_true")
     cmd.add_parser("worker").add_argument("--once",action="store_true")
     cmd.add_parser("check-deploy")
     cmd.add_parser("new").add_argument("project")
@@ -155,7 +155,7 @@ def main():
             ".gitignore",
             "LICENSE",
             "README.md",
-            "Start.cmd",
+            "Start.cmd", "StartDesktop.cmd",
             "SECURITY.md",
         ]:
             shutil.copy2(ROOT / name, dest / name)
@@ -224,6 +224,9 @@ def main():
 
         serve(a.cmd == "mcp")
     elif a.cmd == "launch":
+        if a.desktop:
+            from bloodjango import desktop
+            client = desktop.executable()
         marker = ROOT / "bj-core.version"
         if (
             not CORE.is_file()
@@ -249,7 +252,10 @@ def main():
         import threading
         from bloodjango.jobs import worker
         threading.Thread(target=worker,daemon=True).start()
-        start(8877, open_browser=True)
+        if a.desktop:
+            desktop.launch(client)
+        else:
+            start(8877, open_browser=True)
     elif a.cmd == "runserver":
         from bloodjango.web import start
 
