@@ -16,3 +16,7 @@ Start with the English and Arabic inventory example. Provision a password in the
 - SHA256SUMS.txt lists the package digests.
 
 Use a private staging workspace with synthetic records. See the [setup instructions](https://github.com/engbakrmostafa/Bloodjango/blob/v0.3.0/README.md), [mobile guide](https://github.com/engbakrmostafa/Bloodjango/blob/v0.3.0/mobile/README.md), [HTTP benchmarks](https://github.com/engbakrmostafa/Bloodjango/blob/v0.3.0/docs/benchmarks.md) and [operating limits](https://github.com/engbakrmostafa/Bloodjango/blob/v0.3.0/docs/production.md).
+
+## Validation
+
+The preview passed the application suite and eleven integration checks, including a transfer between two independent databases. Chromium exercised first-login QR enrollment, live publication, linked forms and a numeric schema addition. The Android test build launched on an emulator. A SwiftUI simulator binary compiled on macOS. The Ollama adapter produced a validated proposal using Qwen. The OpenAI test used a simulated response. Verify physical devices and your own provider configuration before use.
