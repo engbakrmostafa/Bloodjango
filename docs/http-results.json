@@ -1,0 +1,170 @@
+[
+  {
+    "host": "WIN11-DEV",
+    "python": "3.14.6",
+    "django": "6.1.4",
+    "bloodjango": "0.3.0",
+    "clients": 32,
+    "requests": 1024,
+    "cached": false,
+    "db": "postgres",
+    "bloodjango_http": {
+      "success": 1024,
+      "errors": {},
+      "seconds": 11.525,
+      "rps": 88.8,
+      "p50": 348.71,
+      "p95": 450.33,
+      "p99": 510.14
+    },
+    "django_http": {
+      "success": 1024,
+      "errors": {},
+      "seconds": 13.168,
+      "rps": 77.8,
+      "p50": 400.12,
+      "p95": 520.31,
+      "p99": 596.07
+    }
+  },
+  {
+    "host": "Windows",
+    "python": "3.14.11",
+    "django": "6.1.4",
+    "bloodjango": "0.3.0",
+    "clients": 128,
+    "requests": 3072,
+    "cached": false,
+    "db": "postgres",
+    "django_http": {
+      "success": 3072,
+      "errors": {},
+      "seconds": 8.623,
+      "rps": 356.2,
+      "p50": 357.87,
+      "p95": 398.78,
+      "p99": 429.69
+    },
+    "bloodjango_http": {
+      "success": 3072,
+      "errors": {},
+      "seconds": 4.047,
+      "rps": 759.1,
+      "p50": 166.98,
+      "p95": 182.74,
+      "p99": 190.39
+    }
+  },
+  {
+    "host": "Linux",
+    "python": "3.12.16",
+    "django": "6.1.4",
+    "bloodjango": "0.3.0",
+    "clients": 128,
+    "requests": 3072,
+    "cached": false,
+    "db": "postgres",
+    "django_http": {
+      "success": 3072,
+      "errors": {},
+      "seconds": 6.796,
+      "rps": 452,
+      "p50": 280.5,
+      "p95": 335.29,
+      "p99": 353.68
+    },
+    "bloodjango_http": {
+      "success": 3072,
+      "errors": {},
+      "seconds": 3.777,
+      "rps": 813.4,
+      "p50": 154.78,
+      "p95": 173.43,
+      "p99": 181.65
+    }
+  },
+  {
+    "host": "Linux",
+    "python": "3.12.16",
+    "django": "6.1.4",
+    "bloodjango": "0.3.0",
+    "clients": 128,
+    "requests": 3072,
+    "cached": true,
+    "db": "postgres",
+    "bloodjango_http": {
+      "success": 3072,
+      "errors": {},
+      "seconds": 3.321,
+      "rps": 925,
+      "p50": 137.28,
+      "p95": 148.99,
+      "p99": 152.91
+    },
+    "django_http": {
+      "success": 3072,
+      "errors": {},
+      "seconds": 5.667,
+      "rps": 542.1,
+      "p50": 266.76,
+      "p95": 362.4,
+      "p99": 399.49
+    }
+  },
+  {
+    "host": "Linux",
+    "python": "3.12.16",
+    "django": "6.1.4",
+    "bloodjango": "0.3.0",
+    "clients": 128,
+    "requests": 3072,
+    "cached": false,
+    "db": "postgres",
+    "django_http": {
+      "success": 3072,
+      "errors": {},
+      "seconds": 10.16,
+      "rps": 302.4,
+      "p50": 420.48,
+      "p95": 470.53,
+      "p99": 524.23
+    },
+    "bloodjango_http": {
+      "success": 3072,
+      "errors": {},
+      "seconds": 5.436,
+      "rps": 565.1,
+      "p50": 226.35,
+      "p95": 236.71,
+      "p99": 240.86
+    }
+  },
+  {
+    "host": "Linux",
+    "python": "3.12.16",
+    "django": "6.1.4",
+    "bloodjango": "0.3.0",
+    "clients": 128,
+    "requests": 3072,
+    "cached": true,
+    "db": "postgres",
+    "bloodjango_http": {
+      "success": 3072,
+      "errors": {},
+      "seconds": 5.103,
+      "rps": 602,
+      "p50": 211.72,
+      "p95": 221.56,
+      "p99": 229.4
+    },
+    "django_http": {
+      "success": 3072,
+      "errors": {},
+      "seconds": 9.019,
+      "rps": 340.6,
+      "p50": 435.47,
+      "p95": 505.48,
+      "p99": 555.3
+    }
+  }
+]

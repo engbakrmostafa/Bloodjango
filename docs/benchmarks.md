@@ -1,4 +1,33 @@
-# Read benchmark
+# Authenticated inventory reads · 0.3.0
+
+The [HTTP harness](../tests/load.py) checks each response against a reference computed from 10,000 synthetic products. Four requests out of five fetch one item. Every fifth request fetches the first 50 low-stock rows and totals. Each test runs both implementations sequentially with the same pre-authenticated session, loopback client, data and PostgreSQL server. There were zero recorded errors or mismatches in every row below. [Raw timings](http-results.json) include p50, p95 and p99.
+
+| Host | Clients | Requests per framework | Report cache | Bloodjango req/s | Django req/s | Bloodjango p95 ms | Django p95 ms |
+| --- | ---: | ---: | --- | ---: | ---: | ---: | ---: |
+| WIN11-DEV | 32 | 1,024 | Off | 88.8 | 77.8 | 450.33 | 520.31 |
+| Hosted Windows | 128 | 3,072 | Off | 759.1 | 356.2 | 182.74 | 398.78 |
+| Hosted Linux A | 128 | 3,072 | Off | 813.4 | 452.0 | 173.43 | 335.29 |
+| Hosted Linux A | 128 | 3,072 | On | 925.0 | 542.1 | 148.99 | 362.40 |
+| Hosted Linux B | 128 | 3,072 | Off | 565.1 | 302.4 | 236.71 | 470.53 |
+| Hosted Linux B | 128 | 3,072 | On | 602.0 | 340.6 | 221.56 | 505.48 |
+
+Compare the two columns within each row. The machines, Python versions, database versions and contention differ. Even on two Linux runners, uncached Bloodjango throughput ranged from 565.1 to 813.4 req/s. The 128-client attempt on WIN11-DEV has no verified result and is excluded. The hosted Windows run used Python 3.14.11 with native PostgreSQL 17.12. WIN11-DEV used Python 3.14.6 and a Docker PostgreSQL 16 instance. Linux used Python 3.12.16 and Docker PostgreSQL 16. See [hosted Windows](https://github.com/engbakrmostafa/Bloodjango/actions/runs/52459354354/job/162284230374), [Linux A](https://github.com/engbakrmostafa/Bloodjango/actions/runs/52458553410/job/162281608505) and [Linux B](https://github.com/engbakrmostafa/Bloodjango/actions/runs/52458828825/job/162282514501) job history.
+
+Bloodjango uses aiohttp and its own data layer. The Django 6.1.4 baseline uses a synchronous ORM view on ASGI with Uvicorn. Both use the same session verification and, for cached reports, the same in-process cache helper. The harness warms each engine with two requests per client before timing. The hosted uncached runs start with Django. The cached runs and local Windows run start with Bloodjango. Login, Redis latency, concurrent writes, external networking, TLS and multi-instance scaling are outside this workload. The numbers describe these two implementations on a short read test. They cannot establish general framework superiority or a production SLA.
+
+## Reproduce
+
+After building the core, run in the activated environment with Docker available. For the hosted Windows variant replace --postgres with --local-postgres and put initdb and pg_ctl on PATH. The harness creates its own temporary database, rejects external targets and clears existing Bloodjango connection settings.
+
+```sh
+python -m pip install Django==6.1.4 uvicorn
+python tests/load.py --postgres --clients 32 --requests 1024
+python tests/load.py --postgres --clients 128 --requests 3072 --reverse
+python tests/load.py --postgres --clients 128 --requests 3072 --cached
+```
+
+## Historical microbenchmarks
+
 
 ## Results for v0.2.0
 

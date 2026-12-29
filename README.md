@@ -8,21 +8,23 @@ Define a resource once. Blood generates parameterized SQL plans, checks roles an
 
 ![Example data in the English inventory view](docs/inventory.png)
 
-## What's new in 0.2.0
+## 0.3.0 preview
 
-- **Query the full catalog.** Search text fields, filter stock levels, sort and page through matches. Counts, quantities and valuation use the same snapshot as the rows.
-- **Post a delivery once.** Select up to 50 items, enter signed changes and a reason, then preview the balances. Confirmation applies the whole receipt or none of it. The backend recognizes retries.
-- **Connect apps.** Generate required foreign keys, search for linked records in forms and load each page's related records in batches.
-- **Publish English and Arabic field names.** Review a private Studio draft and watch a second authenticated tab update on publish.
-- **Keep the native planner running.** The host reuses a bounded stdio worker across calls. See [reproducible Django comparisons](docs/benchmarks.md) for the measured read workloads and limits.
+- **Build a screen in Studio.** Publish an English and Arabic layout with a notice, image, video and validation rules. Transfer the design to a workspace with the same schema.
+- **Ask the built-in assistant.** Connect local Ollama or configure OpenAI in Studio. Review a proposed field, rule, layout or report. The application validates and applies each supported operation.
+- **Use one template on mobile.** The [Android, iOS and HarmonyOS clients](mobile/README.md) combine platform controls with the hosted inventory and Studio screens. The PWA keeps only public assets offline.
+- **Run the backend.** Use chainable queries, exact grouped totals, related records, server-side cache invalidation, PostgreSQL pooling and persistent report jobs.
+- **Verify the deployment.** See the [deployment guide](docs/production.md), [Django comparisons](docs/benchmarks.md) and [security boundaries](SECURITY.md). This is a preview for evaluation with synthetic data.
 
-### Upgrade from 0.1
+### Upgrade from 0.1 or 0.2
 
-Stop your local server and keep a private backup of the project database. Update the source, activate your environment, run `python manage.py build`, then `python manage.py migrate` for each app, starting with the parent apps. The default inventory schema and existing users are preserved. Launch checks for an outdated build and migrates the selected app. MCP tool results now use a page object. Update clients that expected a bare array.
+Stop the server and workers. Back up the database and private keys. Update the environment with `python -m pip install -r requirements.txt`, rebuild with `python manage.py build`, then run `python manage.py migrate` for each app, parents first. Provision the master key before migrating PostgreSQL. On SQLite, back up the generated .state/master.key separately after migration. The migration encrypts existing TOTP seeds. Enrolled users keep their existing authenticator and can create a recovery key after login. Rolling back requires restoring a matching database, key and code version.
 
 ## Quick start
 
 Use a private development machine with Python 3.12 or newer, SQLite 3.35 or newer, [Blood 0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26) and Clang 16+. For Windows x64 also install the Windows SDK, Visual Studio C++ Build Tools and lld-link. Put the compiler tools on PATH. See the [upstream Windows instructions](https://github.com/anomalyco/blood/blob/dev/docs/windows-bootstrap.md). Windows support is experimental.
+
+For the packaged Windows x64 preview, extract the entire zip into a new folder. Python and pip are still required. The archive includes a compiled planner for the shipped source. Rebuilding requires the compiler tools above.
 
 On Windows, open **Start.cmd** in a private terminal. It creates a virtual environment if missing, builds the core on first use and starts the example. On Linux x86-64, from the project root, run
 
@@ -34,11 +36,13 @@ python manage.py build
 python manage.py launch
 ```
 
-1. At first launch, choose a password of at least 12 characters for **admin**. Scan the private QR in the terminal using a TOTP authenticator and confirm with its current code. Keep the terminal private and close it after stopping the server. There is no shared password or default TOTP secret.
-2. Open [the local app](http://127.0.0.1:8877/) and sign in with **admin**, the password and a **fresh** authenticator code. The enrollment code has already been used.
+1. At launch choose a private password of at least 12 characters for **admin**. Open [the local app](http://127.0.0.1:8877/) and enter your username and password. Leave the code blank on first sign-in.
+2. Scan the QR with your authenticator, save the one-time recovery key separately, check the confirmation box and enter the current six-digit code. You have five minutes. Future logins require a fresh code. If you lose the authenticator, use **Lost your authenticator?** with your password and recovery key.
 3. The sample catalog contains six fictional items. Select **Adjust stock**, enter a negative quantity for an issue or a positive one for a receipt, and check the activity feed. Prices are EGP, stored in integer piastres.
 4. Open **Studio**. Rename the heading in both languages, pick a palette, choose visible columns, reorder them or hide summary cards and the activity panel. Save a private draft. Check the inventory page in a second tab before publishing, then publish and watch it update. A published version can be restored as a draft.
 5. Select **عربي** to switch to the right-to-left layout. Stop the server with Ctrl+C. Rerun launch to reuse the local database.
+
+**Try the assistant.** Open Studio → Provider and model. Save Ollama or OpenAI, load the model list, choose a model and save again. Try “Reject inventory changes that leave fewer than three units.” Check the proposal, add it to the draft, save and publish. Test an adjustment and restore the previous layout when finished.
 
 The first launch adds example data only to an empty inventory before the first administrator is enrolled. For an empty installation, replace launch with the following.
 
@@ -60,7 +64,7 @@ python manage.py runserver
 | Authentication | Argon2id password hashes, mandatory TOTP, replay checks, throttling, expiring sessions, CSRF and origin enforcement |
 | Admin | Admin, editor and viewer roles, revision checks, stock ledger, Studio revisions and restore |
 | API | Session-protected REST, generated OpenAPI document, browser WebSocket refresh notifications |
-| AI tools | MCP over stdio, short-lived read-only access to recent records and low stock |
+| AI tools | Studio proposals, model discovery, MCP over stdio with read-only inventory queries |
 | Verification | Blood tests, generated field checks, Python integration tests, optional Chromium and PostgreSQL checks, process benchmark |
 
 ### Create a second resource
@@ -75,7 +79,7 @@ python manage.py migrate
 python manage.py runserver --port 8878
 ```
 
-In PowerShell use `$env:BJ_APP='supplier'`. An app is a model selection, not a security boundary. One project shares user accounts across apps. Use separate projects and databases for unrelated users. To scaffold another project, run `python manage.py new ../myproject` and follow Quick start in the new directory.
+In PowerShell use `$env:BJ_APP='supplier'`. One project shares user accounts across apps. Use separate projects and databases for unrelated users. To scaffold another project, run `python manage.py new ../myproject` and follow Quick start in the new directory.
 
 Edit the app's model.json and repeat makemigrations, migrate and test. Fields support text, integer, money, reference and one stock column. The limit for text is UTF-8 bytes. Use non-reserved, lowercase SQL identifiers. Additive migrations support non-unique numeric fields with a zero default. Other schema changes require an explicit reviewed backfill. Migration files are immutable once applied. The example adds price in its second migration. Tests check that older records keep their IDs and quantities.
 
@@ -102,6 +106,9 @@ python manage.py benchmark
 python -m pip install playwright
 python -m playwright install chromium --only-shell
 python tests/browser.py
+python tests/browser.py --linked
+python tests/production.py
+python tests/enrollment.py
 ```
 
 The benchmark measures 50 uncached SQL plans in each mode, comparing fresh processes with a persistent worker. See [the interfaces guide](docs/interfaces.md) for the optional PostgreSQL smoke test and protocol details.

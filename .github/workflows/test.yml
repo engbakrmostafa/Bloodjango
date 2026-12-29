@@ -82,7 +82,7 @@ jobs:
         if: github.ref == 'refs/heads/release/0.3.0'
         run: bash tests/mobile-android.sh
   ios:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v5
@@ -153,3 +153,34 @@ jobs:
             bj-core.exe
             bj-core.version
           if-no-files-found: error
+  preview-release:
+    if: github.event_name == 'push' && github.repository == 'engbakrmostafa/Bloodjango' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish the Bloodjango 0.3.0 Studio and mobile preview'
+    needs: [test, ios, android, windows, deployment]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          path: packages
+      - name: Build versioned packages from tracked files
+        run: |
+          set -euo pipefail
+          mkdir output
+          git archive --format=zip --prefix=Bloodjango-0.3.0/ -o output/Bloodjango-0.3.0.zip HEAD
+          unzip -q output/Bloodjango-0.3.0.zip
+          cp packages/windows-core/bj-core.{exe,version} Bloodjango-0.3.0/
+          test "$(cat Bloodjango-0.3.0/bj-core.version)" = "$(cat Bloodjango-0.3.0/core/*.blood | sha256sum | cut -d ' ' -f1)"
+          zip -qr output/Bloodjango-0.3.0-Windows-x64.zip Bloodjango-0.3.0
+          cp packages/android-development/Bloodjango-0.3.0-test.apk output/
+          cp packages/ios-simulator/Bloodjango-Simulator.zip output/
+          (cd output && sha256sum *.apk *.zip > SHA256SUMS.txt)
+      - name: Create the requested preview release once
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v0.3.0 output/* --target "$GITHUB_SHA" --prerelease --title 'Bloodjango 0.3.0 · Studio and mobile preview' --notes-file docs/release.md

@@ -19,9 +19,14 @@ The development server binds to 127.0.0.1. Use the exact local address the comma
 | /api/audit | GET | Latest 30 inventory events |
 | /api/studio | GET | Editor state and version list |
 | /api/studio/save, /publish, /restore | POST | Version-guarded draft, publish and restore operations under /api/studio |
+| /api/screen | GET | Published schema and layout plus up to 50 rows for mobile clients |
+| /api/security/recovery | POST | Replace the recovery key after a fresh code |
+| /api/control/status | GET | Admin provider metadata, jobs and cache counters |
+| /api/control/{operation} | POST | Admin settings, models, chat, preview, add, export, import, job or result |
+| /healthz | GET | Process and schema readiness |
 | /events | WebSocket | Refresh events for authenticated browser writes in this process |
 
-The web client uses the query endpoint. Filters and totals cover all matching records. Changing stock requires an adjustment. A stale revision returns 409. Reload before trying again. Only admins may delete a zero-stock row or use Studio. Studio visibility settings control presentation. They do not restrict access to the underlying data. Editors can create and update records and adjust stock. Viewers can read. Users are enrolled in a trusted local terminal.
+The web client uses the query endpoint. Filters and totals cover all matching records. Changing stock requires an adjustment. A stale revision returns 409. Reload before trying again. Only admins may delete a zero-stock row or use Studio. Studio visibility settings control presentation. They do not restrict access to the underlying data. Editors can create and update records and adjust stock. Viewers can read. User creation sets a password in a private terminal. TOTP enrollment finishes in the browser before any session is issued.
 
 ## Catalog reports
 
@@ -68,6 +73,38 @@ The stdio JSON-RPC server implements initialization, ping, tools/list and tools/
 
 ## PostgreSQL
 
-Default storage is .state/local.sqlite3. For PostgreSQL, supply BJ_POSTGRES_DSN privately to the host and run migrate with a new, dedicated database and a least-privileged role. The role must be able to create the application tables. Use the same environment for later commands. Never point this alpha at production.
+Default storage is .state/local.sqlite3. For PostgreSQL, provision BJ_MASTER_KEY_FILE and supply BJ_POSTGRES_DSN privately to the host and run migrate with a new, dedicated database and a least-privileged role. The role must be able to create the application tables. Use the same environment for later commands. Never point this alpha at production.
 
 For a disposable test database only, provide a separate BJ_TEST_POSTGRES and run `python tests/postgres.py`. It creates a randomly named schema, tests migration, authentication and stock mutations, then removes that test schema.
+
+## Query builder
+
+Use a verified user from the active session. The following operations run in one read snapshot.
+
+```python
+from bloodjango import db
+from bloodjango.service import Resources
+
+def reorder_report(user, last_id=0):
+    with Resources(db.ready()).snapshot(user) as read:
+        items = read.objects.filter(stock__lte=5)
+        return {
+            "items": items.after(last_id).values("id", "sku", "stock").all(50),
+            "totals": items.aggregate("stock", group="reorder"),
+        }
+```
+
+The filter suffixes are eq, ne, gt, gte, lt, lte and in. Use order_by("-stock", "sku") for custom ordering, or after(id) for ascending ID cursors. For linked models, select_related("product_id") batches parent reads under _related. Project the reference when using values. Each call returns at most 500 rows or aggregate groups.
+
+After stdio authentication, the same operations are available with bounded arguments.
+
+```json
+{"id":6,"method":"objects","params":{"where":{"stock__lte":5},"fields":["id","sku","stock"],"after":0,"limit":50}}
+{"id":7,"method":"objects","params":{"where":{"stock__lte":5},"sum":"stock","group":"reorder"}}
+{"id":8,"method":"jobs.enqueue","params":{"kind":"low_stock","params":{}}}
+{"id":9,"method":"jobs.status","params":{}}
+```
+
+## Login protocol
+
+POST /login with username and password. A pending account receives enroll, challenge, qr and recovery. Display these in memory only. POST challenge and code to the same URL to establish the session. An enrolled user receives otp when the code is empty. Send the credentials again with the code. To replace a lost authenticator, include recovery with the credentials and finish the new challenge. Only successful setup replaces the previous authenticator, recovery key and existing sessions. No native app needs to store the authenticator seed.
