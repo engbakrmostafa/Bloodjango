@@ -8,7 +8,7 @@ for cpu in arm64 x86_64; do
 done
 exe="$app/Contents/MacOS/Bloodjango"
 lipo -create dist/Bloodjango-arm64 dist/Bloodjango-x86_64 -output "$exe"
-lipo -verify_arch arm64 x86_64 "$exe"
+lipo "$exe" -verify_arch arm64 x86_64
 for px in 16 32 128 256 512; do
   sips -z "$px" "$px" bloodjango/static/icon-512.png --out "dist/Bloodjango.iconset/icon_${px}x${px}.png" >/dev/null
   sips -z "$((px*2))" "$((px*2))" bloodjango/static/icon-512.png --out "dist/Bloodjango.iconset/icon_${px}x${px}@2x.png" >/dev/null
