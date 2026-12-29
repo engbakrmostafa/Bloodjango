@@ -466,3 +466,147 @@ dialog::backdrop {
     flex-wrap: wrap;
   }
 }
+.tools,
+.filters {
+  flex-wrap: wrap;
+}
+.filters {
+  flex: 1;
+  justify-content: flex-end;
+}
+.filters select {
+  width: auto;
+  max-width: 190px;
+}
+.filters #search {
+  flex: 1;
+  min-width: 145px;
+  max-width: 300px;
+}
+#direction {
+  font-size: 20px;
+  padding: 7px 14px;
+}
+#bulk {
+  margin-top: 15px;
+  border-top: 1px solid var(--rule);
+  padding-top: 14px;
+}
+#bulk small {
+  margin: 0;
+}
+#bulk button {
+  min-height: 40px;
+  padding: 8px 14px;
+}
+#bulk #choose {
+  color: var(--accent);
+  border-color: transparent;
+  background: var(--light);
+}
+.pick input {
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+tr.selected,
+tr.selected:hover {
+  background: var(--light);
+}
+#receipt {
+  width: min(600px, 94vw);
+}
+#lines {
+  max-height: 42dvh;
+  overflow: auto;
+}
+.batchLine {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 95px minmax(68px, auto);
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--rule);
+}
+.batchLine span,
+.reason,
+.metric strong,
+.change b {
+  overflow-wrap: anywhere;
+}
+.batchLine output {
+  color: var(--accent);
+  font-size: 16px;
+  font-weight: bold;
+}
+#problem {
+  color: #98311d;
+}
+summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 600;
+}
+#captions {
+  display: grid;
+  gap: 14px;
+  margin-top: 12px;
+}
+.workbench .filters {
+  flex-basis: 100%;
+}
+.workbench .filters #search {
+  max-width: none;
+}
+@media (max-width: 650px) {
+  .tools h2 {
+    width: 100%;
+  }
+  .filters {
+    display: grid;
+    grid-template-columns: 1fr 1fr auto;
+    gap: 8px;
+  }
+  .filters #search {
+    width: 100%;
+    max-width: none;
+    grid-column: 1/-1;
+  }
+  .filters select {
+    width: 100%;
+    padding-inline: 8px;
+  }
+  .pick {
+    justify-content: end;
+    padding: 0;
+  }
+  .pick input {
+    margin: 0 0 4px 0;
+  }
+  #bulk button {
+    min-height: 48px;
+    padding: 8px 10px;
+  }
+  #bulk .line {
+    gap: 4px;
+  }
+  .batchLine {
+    grid-template-columns: minmax(0, 1fr) 76px 65px;
+  }
+}
+
+@media (max-width: 650px) {
+  .pick input {
+    width: 23px;
+    height: 23px;
+    outline-offset: 4px;
+    margin: 8px;
+  }
+  .filters select,
+  .filters button,
+  .filters #search {
+    min-height: 48px;
+  }
+}

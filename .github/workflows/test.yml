@@ -25,3 +25,12 @@ jobs:
       - run: python -m pip install -r requirements.txt
       - run: python manage.py build
       - run: python manage.py test
+      - name: Check read equivalence against Django
+        run: |
+          python -m pip install Django==6.1.4
+          python tests/compare.py
+      - name: Exercise inventory and Studio in Chromium
+        run: |
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium --only-shell
+          python tests/browser.py

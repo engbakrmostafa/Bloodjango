@@ -15,7 +15,7 @@ def mcp(req, service):
         return {
             "protocolVersion": "2025-06-18",
             "capabilities": {"tools": {}},
-            "serverInfo": {"name": "bloodjango", "version": "0.1.0"},
+            "serverInfo": {"name": "bloodjango", "version": "0.2.0"},
         }
     if method == "ping":
         return {}
@@ -28,7 +28,15 @@ def mcp(req, service):
                     "annotations": {"readOnlyHint": True},
                     "inputSchema": {
                         "type": "object",
-                        "properties": {},
+                        "properties": {
+                            "offset": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 10000000,
+                            },
+                            "limit": {"type": "integer", "minimum": 1, "maximum": 100},
+                            "q": {"type": "string", "maxLength": 120},
+                        },
                         "additionalProperties": False,
                     },
                 }
@@ -36,24 +44,26 @@ def mcp(req, service):
                     ("list_records", "List up to 100 recent records"),
                     (
                         "low_stock",
-                        "List current reorder candidates from the latest 100 records",
+                        "Search all reorder candidates and return exact totals plus a page of rows",
                     ),
                 ]
             ]
         }
     if method == "tools/call":
         params = req.get("params", {})
-        check(type(params) is dict and params.get("arguments", {}) == {})
+        check(type(params) is dict)
+        args = params.get("arguments", {})
+        check(type(args) is dict and args.keys() <= {"offset", "limit", "q"})
+        limit = args.get("limit", 100)
+        check(type(limit) is int and 1 <= limit <= 100)
         name = params.get("name")
         check(name in ("list_records", "low_stock"))
         user = identity(os.environ.get("BJ_MCP_TOKEN"), "mcp")
-        rows = service.act(user, "list", {})
-        if name == "low_stock":
-            check(
-                service.stock and any(f["name"] == "reorder" for f in service.fields),
-                "needs stock and reorder",
-            )
-            rows = [r for r in rows if r[service.stock] <= r["reorder"]]
+        rows = service.act(
+            user,
+            "query",
+            dict(args, limit=limit, state="low" if name == "low_stock" else "all"),
+        )
         return {"content": [{"type": "text", "text": packed(rows)}], "isError": False}
     raise Problem(-32601, "unknown method")
 

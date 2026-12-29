@@ -15,7 +15,7 @@ def model_checks():
     from bloodjango.db import plan, schema
 
     m = schema()
-    cells = ["item" if f["kind"] == "text" else "0" for f in m["fields"]]
+    cells = ["x" if f["kind"] == "text" else "1" for f in m["fields"]]
     plan("create", "editor", m, cells)
     for i, f in enumerate(m["fields"]):
         bad = cells.copy()
@@ -44,11 +44,21 @@ from bloodjango.db import (
 )
 
 
+def source_version():
+    import hashlib
+
+    digest = hashlib.sha256()
+    for path in sorted((ROOT / "core").glob("*.blood")):
+        digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
 def build():
     blood = shutil.which("blood")
     check(blood, "install Blood 0.0.26 and add it to PATH")
     for args in (["check"], ["test"], ["build", "--release", "-o", str(CORE)]):
         subprocess.run([blood, *args], cwd=ROOT / "core", check=True)
+    (ROOT / "bj-core.version").write_text(source_version(), encoding="ascii")
 
 
 def seed():
@@ -103,7 +113,9 @@ def main():
     ]:
         cmd.add_parser(c)
     cmd.add_parser("new").add_argument("project")
-    cmd.add_parser("startapp").add_argument("name")
+    scaffold = cmd.add_parser("startapp")
+    scaffold.add_argument("name")
+    scaffold.add_argument("--belongs-to", metavar="APP")
     cmd.add_parser("runserver").add_argument("--port", default=8877, type=int)
     for k in ["createuser", "createsuperuser"]:
         u = cmd.add_parser(k)
@@ -118,7 +130,7 @@ def main():
     elif a.cmd == "new":
         dest = Path(a.project).resolve()
         dest.mkdir()
-        for name in ["bloodjango", "core", "inventory", "tests"]:
+        for name in ["bloodjango", "core", "inventory", "tests", "docs"]:
             shutil.copytree(
                 ROOT / name,
                 dest / name,
@@ -140,6 +152,22 @@ def main():
         import re
 
         check(re.fullmatch("[a-z][a-z0-9_]{0,39}", a.name))
+        links = []
+        if a.belongs_to:
+            from bloodjango.db import schema
+
+            check(re.fullmatch("[a-z][a-z0-9_]{0,39}", a.belongs_to), "invalid app")
+            parent = schema(PROJECT / a.belongs_to / "model.json")["model"]
+            check(parent != a.name and len(parent) <= 37, "invalid reference")
+            links.append(
+                {
+                    "name": parent + "_id",
+                    "kind": "reference",
+                    "target": parent,
+                    "limit": 999999999999999,
+                    "unique": False,
+                }
+            )
         folder = PROJECT / a.name
         folder.mkdir()
         (folder / "model.json").write_text(
@@ -147,7 +175,8 @@ def main():
                 {
                     "model": a.name,
                     "fields": [
-                        {"name": "name", "kind": "text", "limit": 128, "unique": False}
+                        *links,
+                        {"name": "name", "kind": "text", "limit": 128, "unique": False},
                     ],
                 },
                 indent=2,
@@ -184,6 +213,13 @@ def main():
 
         serve(a.cmd == "mcp")
     elif a.cmd == "launch":
+        marker = ROOT / "bj-core.version"
+        if (
+            not CORE.is_file()
+            or not marker.exists()
+            or marker.read_text(encoding="ascii") != source_version()
+        ):
+            build()
         from bloodjango.auth import enroll
         from bloodjango.web import start
 
@@ -217,17 +253,21 @@ def main():
         import time
 
         from bloodjango.db import plan, prepared, schema
+        from bloodjango.worker import planner
 
         m = schema()
-        ms = []
-        for _ in range(50):
-            prepared.cache_clear()
-            t = time.perf_counter()
-            plan("list", "viewer", m)
-            ms.append((time.perf_counter() - t) * 1000)
-        print(
-            f"50 native list plans including process startup, median {statistics.median(ms):.2f} ms, p95 {sorted(ms)[47]:.2f} ms"
-        )
+        for label, cold in (("fresh process", True), ("persistent stdio", False)):
+            ms = []
+            for _ in range(50):
+                prepared.cache_clear()
+                if cold:
+                    planner.close()
+                t = time.perf_counter()
+                plan("list", "viewer", m)
+                ms.append((time.perf_counter() - t) * 1000)
+            print(
+                f"{label}: 50 uncached plans, median {statistics.median(ms):.3f} ms, p95 {sorted(ms)[47]:.3f} ms"
+            )
     else:
         ready()
         print("Core and schema ready")

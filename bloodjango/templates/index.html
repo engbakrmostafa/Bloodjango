@@ -36,6 +36,7 @@
 {% for key in ['metrics','journal','compact'] %}
 <label class="inline"><input type="checkbox" name="{{ key }}"><span data-t="{{ key }}"></span></label>{% endfor %}
 <h3 data-t="columns"></h3><div id="columns"></div>
+<details><summary data-t="custom"></summary><div id="captions"></div></details>
 <button class="primary" data-t="saveDraft"></button>
 <button id="publish" type="button" data-t="publish"></button>
 </form>
@@ -47,7 +48,16 @@
 {% if user.role != 'viewer' and not studio %}<button class="primary" id="new" data-t="new"></button>{% endif %}</div>
 <div class="stats" id="stats"></div>
 <section class="panel">
-<div class="line"><h2 id="title">{{ model.model|title }}</h2><input id="search" type="search" aria-label="Filter"></div>
+<div class="line tools">
+<h2 id="title">{{ model.model|title }}</h2>
+<div class="line filters">
+<input id="search" type="search" maxlength="120" aria-label="Search records">
+<select id="state" aria-label="Stock level"><option value="all" data-t="all"></option><option value="low" data-t="low"></option><option value="empty" data-t="soldOut"></option></select>
+<select id="sort" aria-label="Sort records"></select>
+<button id="direction" aria-label="Reverse order" type="button">↓</button>
+</div></div>
+<div id="bulk" class="line" hidden><div class="line"><button id="choose" data-t="choose"></button><small id="selected"></small></div>
+<button class="primary" id="batch" data-t="batch" disabled></button></div>
 <div class="scroll"><table><thead id="labels"></thead><tbody id="body"></tbody></table></div>
 <p id="empty" data-t="empty" hidden></p>
 <div class="line foot"><button id="prev" data-t="prev"></button><span id="range"></span><button id="next" data-t="next"></button></div>
@@ -55,6 +65,12 @@
 <section class="panel" id="journal"><h2 data-t="journal"></h2><div id="changes"></div></section>
 <footer><a href="/api/openapi.json" target="_blank" rel="noopener">OpenAPI ↗</a><span id="sync"></span></footer>
 </main></div>
+<dialog id="receipt"><form id="review">
+<h2 data-t="batch"></h2><p data-t="guide"></p>
+<label><span data-t="reason"></span><input id="reason" required maxlength="120"></label>
+<div id="lines"></div><p id="problem" role="alert"></p>
+<div class="line"><button id="abandon" type="button" data-t="cancel"></button><button class="primary" id="apply" data-t="check"></button></div>
+</form></dialog>
 <dialog id="dialog"><form id="edit"><h2 id="operation"></h2><div id="inputs"></div><p id="error" role="alert"></p>
 <div class="line"><button type="button" id="cancel" data-t="cancel"></button><button class="primary" id="confirm" data-t="save"></button></div></form></dialog>
 {% endif %}

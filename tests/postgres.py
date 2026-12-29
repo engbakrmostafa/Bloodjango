@@ -37,10 +37,53 @@ with psycopg.connect(dsn, autocommit=True) as con:
             "create",
             dict(fields=dict(name="Sample", sku="X", stock=2, reorder=1, price=3)),
         )
-        updated = app.act(user, "adjust", dict(item, delta=-2))
+        receipt = dict(
+            request_id=secrets.token_hex(12),
+            reason="handover",
+            lines=[dict(id=item["id"], revision=item["revision"], delta=-1)],
+        )
+        assert not app.act(user, "batch.preview", receipt)["committed"]
+        assert app.act(user, "batch.apply", receipt)["committed"]
+        assert app.act(user, "batch.apply", receipt)["replayed"]
+        report = app.act(user, "query", dict(q="sam", state="low"))
+        assert report["totals"] == dict(records=1, units="1", low=1, worth="3")
+        updated = app.act(user, "adjust", dict(report["rows"][0], delta=-1))
         assert updated["stock"] == 0
+        model = {
+            "model": "inspection",
+            "fields": [
+                {
+                    "name": "product_id",
+                    "kind": "reference",
+                    "target": "product",
+                    "limit": 99999,
+                    "unique": False,
+                }
+            ],
+        }
+        with db.connect(True) as session:
+            session.execute(db.plan("init", "admin", model))
+        inspection = Resources(model)
+        link = inspection.act(
+            user, "create", dict(fields=dict(product_id=updated["id"]))
+        )
+        assert (
+            inspection.act(user, "query", {})["related"]["product_id"][
+                str(updated["id"])
+            ]
+            == updated
+        )
+        try:
+            app.act(user, "delete", updated)
+        except db.Problem as e:
+            assert e.status == 409
+        else:
+            raise AssertionError("referenced product removed")
+        inspection.act(user, "delete", link)
         app.act(user, "delete", updated)
         assert not app.act(user, "list", {})
-        print("PostgreSQL OK: migrations, TOTP, insert, adjust, delete, list")
+        print(
+            "PostgreSQL OK: migrations, TOTP, batch retry, report, foreign key, delete"
+        )
     finally:
         con.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(name)))

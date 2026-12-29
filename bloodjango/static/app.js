@@ -9,7 +9,14 @@ let ar = localStorage.lang === "ar",
   events = [],
   offset = 0,
   dirty = false,
-  serial = 0;
+  serial = 0,
+  related = {},
+  totals = {},
+  more = false,
+  direction = "desc",
+  searchTimer;
+const picked = new Map();
+const pageSize = 50;
 const labels = {
   studio: ["Studio", "الاستوديو"],
   inventory: ["Inventory", "المخزون"],
@@ -35,9 +42,25 @@ const labels = {
   delta: ["Quantity change (+ in or − out)", "التغيير (+ وارد أو − منصرف)"],
   save: ["Save", "حفظ"],
   cancel: ["Cancel", "إلغاء"],
-  search: ["Filter this page…", "ابحث في الصفحة…"],
-  count: ["Records on page", "سجلات الصفحة"],
-  units: ["Units on page", "عدد الوحدات"],
+  search: ["Search all records…", "ابحث في كل السجلات…"],
+  custom: ["Field labels", "أسماء الحقول"],
+  all: ["All stock", "كل الأرصدة"],
+  soldOut: ["Out of stock", "نفد المخزون"],
+  id: ["Added", "تاريخ الإضافة"],
+  choose: ["Select page", "تحديد الصفحة"],
+  clear: ["Clear selection", "إلغاء التحديد"],
+  batch: ["Adjust selected", "تعديل المحدد"],
+  reason: ["Reason or reference", "السبب أو المرجع"],
+  check: ["Preview changes", "مراجعة التغييرات"],
+  apply: ["Confirm changes", "تأكيد التغييرات"],
+  guide: [
+    "Enter a signed change for each item. Review the new balances before confirming.",
+    "اكتب التغيير بالموجب أو السالب لكل صنف ثم راجع الرصيد قبل التأكيد.",
+  ],
+  only50: ["Select up to 50 rows.", "اختر ٥٠ سجلًا بحد أقصى."],
+  booked: ["Stock updated", "تم تحديث الأرصدة"],
+  count: ["Matching records", "السجلات المطابقة"],
+  units: ["Units", "عدد الوحدات"],
   low: ["Low stock", "مخزون منخفض"],
   total: ["Value (EGP)", "القيمة بالجنيه"],
   journal: ["Recent activity", "النشاط الأخير"],
@@ -117,10 +140,25 @@ function fmt(n) {
   return n.toLocaleString(ar ? "ar-EG" : "en-GB");
 }
 function money(n) {
-  return (n / 100).toLocaleString(ar ? "ar-EG" : "en-GB", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
+  const amount = BigInt(n);
+  const digits = (amount % 100n).toLocaleString(ar ? "ar-EG" : "en-GB", {
+    minimumIntegerDigits: 2,
   });
+  return fmt(amount / 100n) + (ar ? "٫" : ".") + digits;
+}
+function caption(name) {
+  return layout.labels?.[name]?.[Number(ar)]?.trim() || t(name);
+}
+function rowName(r) {
+  return [r.sku, r.name].filter(Boolean).join(" · ") || "#" + r.id;
+}
+function selection() {
+  $("selected").textContent = picked.size
+    ? fmt(picked.size) + " / " + fmt(50)
+    : "";
+  $("batch").disabled = !picked.size;
+  $("choose").textContent = t(picked.size ? "clear" : "choose");
+  $("choose").disabled = !items.length && !picked.size;
 }
 function route() {
   return "/api/" + schema.model;
@@ -130,16 +168,16 @@ function render() {
   document.body.classList.toggle("compact", layout.compact);
   $("heading").textContent = ar ? layout.title_ar : layout.title;
   $("title").textContent = t(schema.model);
+  for (const option of $("sort").options)
+    option.textContent = caption(option.value);
   const stock = schema.fields.find((f) => f.kind === "stock")?.name,
     price = schema.fields.find((f) => f.kind === "money")?.name;
   const warn = (r) => stock && r[stock] <= r.reorder;
-  const q = $("search").value.toLocaleLowerCase().trim();
+
   const cols = layout.columns
     .map((k) => schema.fields.find((f) => f.name === k))
     .filter(Boolean);
-  const rows = items.filter((r) =>
-    cols.some((f) => String(r[f.name]).toLocaleLowerCase().includes(q)),
-  );
+  const rows = items;
   const stats = $("stats");
   stats.replaceChildren();
   stats.hidden = !layout.metrics;
@@ -148,29 +186,54 @@ function render() {
     d.append(el("strong", n));
     stats.append(d);
   }
-  stat("count", fmt(rows.length));
-  if (stock) {
-    stat("units", fmt(rows.reduce((n, r) => n + r[stock], 0)));
-    stat("low", fmt(rows.filter(warn).length));
-    if (price)
-      stat("total", money(rows.reduce((n, r) => n + r[price] * r[stock], 0)));
-  }
+  stat("count", fmt(totals.records));
+  if (stock) stat("units", fmt(BigInt(totals.units)));
+  if (Object.hasOwn(totals, "low")) stat("low", fmt(totals.low));
+  if (stock && price) stat("total", money(totals.worth));
   const head = el("tr"),
     canWrite = !studio && schema.user.role !== "viewer";
-  for (const f of cols) head.append(el("th", t(f.name)));
+  $("bulk").hidden = !(canWrite && stock);
+  if (canWrite && stock) head.append(el("th", ""));
+  selection();
+  for (const f of cols) head.append(el("th", caption(f.name)));
   if (canWrite) head.append(el("th", ""));
   $("labels").replaceChildren(head);
   $("body").replaceChildren();
   $("empty").hidden = !!rows.length;
   for (const row of rows) {
     const tr = el("tr");
+    if (canWrite && stock) {
+      const cell = el("td", undefined, "pick"),
+        box = el("input");
+      box.type = "checkbox";
+      box.setAttribute("aria-label", rowName(row));
+      box.checked = picked.has(row.id);
+      tr.classList.toggle("selected", box.checked);
+      box.onchange = () => {
+        if (box.checked && picked.size >= 50) {
+          box.checked = false;
+          toast(t("only50"));
+          return;
+        }
+        if (box.checked) picked.set(row.id, row);
+        else picked.delete(row.id);
+        tr.classList.toggle("selected", box.checked);
+        selection();
+      };
+      cell.append(box);
+      tr.append(cell);
+    }
     for (const f of cols) {
       const td = el("td");
-      td.dataset.label = t(f.name);
+      td.dataset.label = caption(f.name);
       td.append(
         el(
           "span",
-          f.kind === "money" ? money(row[f.name]) : row[f.name],
+          f.kind === "reference"
+            ? rowName(related[f.name][row[f.name]] || { id: row[f.name] })
+            : f.kind === "money"
+              ? money(row[f.name])
+              : row[f.name],
           f.kind === "stock" && warn(row) ? "low" : "",
         ),
       );
@@ -189,10 +252,14 @@ function render() {
     $("body").append(tr);
   }
   $("range").textContent = items.length
-    ? offset + 1 + " – " + (offset + items.length)
+    ? fmt(offset + 1) +
+      " – " +
+      fmt(offset + items.length) +
+      " / " +
+      fmt(totals.records)
     : "0";
   $("prev").disabled = !offset;
-  $("next").disabled = items.length < 100;
+  $("next").disabled = !more;
   $("journal").hidden = !layout.journal;
   $("changes").replaceChildren();
   for (const log of events.slice(0, 6)) {
@@ -217,8 +284,55 @@ function render() {
           new Date(log.stamp / 1000).toLocaleString(ar ? "ar-EG" : "en-GB"),
       ),
     );
+    if (d.reason) line.append(el("span", d.reason, "reason"));
     $("changes").append(line);
   }
+}
+function referenceInput(field, row) {
+  const group = el("div"),
+    label = el("label", caption(field.name)),
+    select = el("select");
+  select.name = field.name;
+  select.required = true;
+  const search = el("input");
+  search.type = "search";
+  search.placeholder = t("search");
+  search.setAttribute("aria-label", caption(field.name));
+  label.append(select);
+  group.append(search, label);
+  let sequence = 0,
+    timer;
+  async function load(term) {
+    const stamp = ++sequence;
+    try {
+      const result = await api(
+        route() +
+          "/lookup?" +
+          new URLSearchParams({ q: term, field: field.name, limit: 100 }),
+      );
+      if (stamp !== sequence) return;
+      const options = result.rows.slice();
+      const id = row?.[field.name],
+        linked = related[field.name]?.[id];
+      if (!term && linked && !options.some((r) => r.id === id))
+        options.unshift(linked);
+      select.replaceChildren(
+        new Option("—", ""),
+        ...options.map((r) => new Option(rowName(r), r.id)),
+      );
+      if (!term && id) select.value = id;
+    } catch (e) {
+      $("error").textContent = e.message;
+    }
+  }
+  search.oninput = () => {
+    sequence++;
+    select.replaceChildren();
+    clearTimeout(timer);
+    timer = setTimeout(() => load(search.value), 220);
+  };
+  load("");
+  return group;
 }
 function edit(action, row) {
   const form = $("edit");
@@ -234,7 +348,11 @@ function edit(action, row) {
         ? [{ name: "delta", kind: "integer", limit: 100000000 }]
         : schema.fields;
   for (const f of fields) {
-    const label = el("label", t(f.name)),
+    if (f.kind === "reference") {
+      $("inputs").append(referenceInput(f, row));
+      continue;
+    }
+    const label = el("label", caption(f.name)),
       input = el("input");
     input.name = f.name;
     input.required = true;
@@ -306,6 +424,22 @@ function applyDraft(data) {
   const keys = [
     ...new Set([...layout.columns, ...schema.fields.map((f) => f.name)]),
   ];
+  $("captions").replaceChildren();
+  layout.labels ||= {};
+  for (const f of schema.fields) {
+    const group = el("label", t(f.name));
+    for (const lang of [0, 1]) {
+      const input = el("input");
+      input.dir = lang ? "rtl" : "ltr";
+      input.placeholder = lang ? "عربي" : "English";
+      input.maxLength = 40;
+      input.value = layout.labels[f.name]?.[lang] || "";
+      input.dataset.key = f.name;
+      input.dataset.lang = lang;
+      group.append(input);
+    }
+    $("captions").append(group);
+  }
   $("columns").replaceChildren();
   for (const k of keys) {
     const d = el("div", undefined, "line"),
@@ -338,6 +472,13 @@ function updateDraft() {
   layout.columns = [...$("columns").querySelectorAll("input:checked")].map(
     (n) => n.value,
   );
+  layout.labels = {};
+  for (const input of $("captions").querySelectorAll("input")) {
+    if (!input.value.trim()) continue;
+    const k = input.dataset.key;
+    if (!Object.hasOwn(layout.labels, k)) layout.labels[k] = ["", ""];
+    layout.labels[k][input.dataset.lang] = input.value;
+  }
   $("version").textContent = t("unsaved");
   dirty = true;
   $("publish").disabled = true;
@@ -359,14 +500,29 @@ async function design(action) {
 }
 async function refresh() {
   const id = ++serial;
-  const [m, rows, logs] = await Promise.all([
+  const params = new URLSearchParams({
+    q: $("search").value,
+    state: $("state").value,
+    sort: $("sort").value || "id",
+    direction,
+    offset,
+    limit: pageSize,
+  });
+  const [m, result, logs] = await Promise.all([
     api("/api/schema"),
-    api(route() + "?offset=" + offset),
+    api(route() + "/query?" + params),
     api("/api/audit"),
   ]);
   if (id !== serial) return;
   schema = m;
-  items = rows;
+  if (offset && !result.rows.length) {
+    offset = 0;
+    return refresh();
+  }
+  related = result.related;
+  items = result.rows;
+  totals = result.totals;
+  more = result.more;
   events = logs;
   if (!studio) layout = m.layout;
   render();
@@ -408,17 +564,38 @@ async function start() {
   };
   $("cancel").onclick = () => $("dialog").close();
   if ($("new")) $("new").onclick = () => edit("new");
-  $("search").oninput = render;
-  $("prev").onclick = () => {
-    offset = Math.max(0, offset - 100);
-    refresh();
-  };
-  $("next").onclick = () => {
-    offset += 100;
-    refresh();
-  };
   schema = await api("/api/schema");
   layout = schema.layout;
+  $("state").hidden = !schema.fields.some((f) => f.kind === "stock");
+  if (!schema.fields.some((f) => f.name === "reorder" && f.kind === "integer"))
+    $("state").querySelector("[value=low]").remove();
+  $("search").hidden = !schema.fields.some((f) => f.kind === "text");
+  for (const name of ["id", ...schema.fields.map((f) => f.name)])
+    $("sort").add(new Option(caption(name), name));
+  function load(skip = 0) {
+    offset = skip;
+    refresh().catch((e) => toast(e.message));
+  }
+  $("search").oninput = () => {
+    ++serial;
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => load(), 220);
+  };
+  $("state").onchange = $("sort").onchange = () => load();
+  $("direction").onclick = () => {
+    direction = direction === "asc" ? "desc" : "asc";
+    $("direction").textContent = direction === "asc" ? "↑" : "↓";
+    load();
+  };
+  $("prev").onclick = () => load(Math.max(0, offset - pageSize));
+  $("next").onclick = () => load(offset + pageSize);
+  $("choose").onclick = () => {
+    if (picked.size) picked.clear();
+    else for (const row of items) picked.set(row.id, row);
+    render();
+  };
+  $("batch").onclick = openReceipt;
+  $("abandon").onclick = () => $("receipt").close();
   if (studio) {
     applyDraft(await api("/api/studio"));
     $("design").oninput = updateDraft;
@@ -438,3 +615,86 @@ async function start() {
   live();
 }
 start().catch((err) => toast(err.message));
+
+function openReceipt() {
+  const stock = schema.fields.find((f) => f.kind === "stock").name;
+  const form = $("review"),
+    lines = $("lines"),
+    apply = $("apply");
+  const rows = Array.from(picked.values());
+  let pending = null;
+  form.reset();
+  lines.replaceChildren();
+  $("receipt").oncancel = (event) => {
+    if (apply.disabled) event.preventDefault();
+  };
+  function resetPreview() {
+    pending = null;
+    apply.textContent = t("check");
+    $("problem").textContent = "";
+    for (const el of lines.querySelectorAll("output")) el.textContent = "";
+  }
+  for (const row of rows) {
+    const line = el("label", undefined, "batchLine"),
+      input = el("input");
+    input.type = "number";
+    input.required = true;
+    input.min = -100000000;
+    input.max = 100000000;
+    input.step = 1;
+    input.placeholder = "±";
+    input.dir = "ltr";
+    line.append(
+      el("span", rowName(row) + " · " + fmt(row[stock])),
+      input,
+      el("output"),
+    );
+    lines.append(line);
+  }
+  resetPreview();
+  form.oninput = resetPreview;
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const confirm = !!pending;
+    const inputs = Array.from(lines.querySelectorAll("input"));
+    const data = pending || {
+      request_id: crypto.randomUUID(),
+      reason: $("reason").value.trim(),
+      lines: rows.map((r, i) => ({
+        id: r.id,
+        revision: r.revision,
+        delta: Number(inputs[i].value),
+      })),
+    };
+    for (const input of form.querySelectorAll("input,button"))
+      input.disabled = true;
+    $("problem").textContent = "";
+    try {
+      const result = await api(
+        route() + "/batch/" + (confirm ? "apply" : "preview"),
+        "POST",
+        data,
+      );
+      if (!confirm) {
+        pending = data;
+        result.changes.forEach(
+          (r, i) =>
+            (lines.querySelectorAll("output")[i].textContent =
+              "→ " + fmt(r.after)),
+        );
+        apply.textContent = t("apply");
+      } else {
+        picked.clear();
+        $("receipt").close();
+        toast(t("booked"));
+        await refresh();
+      }
+    } catch (err) {
+      $("problem").textContent = err.message;
+    } finally {
+      for (const input of form.querySelectorAll("input,button"))
+        input.disabled = false;
+    }
+  };
+  $("receipt").showModal();
+}

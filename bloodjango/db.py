@@ -5,10 +5,11 @@ import json
 import os
 import re
 import sqlite3
-import subprocess
 from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
+
+from .worker import planner
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE = ROOT / ("bj-core.exe" if os.name == "nt" else "bj-core")
@@ -47,9 +48,16 @@ def schema(path=None):
     check(set(m) == {"model", "fields"} and type(m["fields"]) is list)
     check(m["model"] not in ("schema", "studio", "audit"), "reserved route")
     for f in m["fields"]:
-        check(
-            set(f) == {"name", "kind", "limit", "unique"} and type(f["unique"]) is bool
-        )
+        expected = {"name", "kind", "limit", "unique"}
+        if f["kind"] == "reference":
+            expected.add("target")
+            check(
+                isinstance(f.get("target"), str)
+                and re.fullmatch("[a-z][a-z0-9_]{0,39}", f["target"]),
+                "invalid target",
+            )
+        check(set(f) == expected and type(f["unique"]) is bool)
+
         check(
             type(f["limit"]) is int and f["name"] not in {"id", "revision", "__proto__"}
         )
@@ -58,10 +66,20 @@ def schema(path=None):
 
 
 def plan(op, role, model, values=()):
-    payload = packed(dict(model, op=op, role=role, values=values, dialect=DIALECT))
+    native_fields = [{"target": "", **field} for field in model["fields"]]
+    payload = packed(
+        dict(
+            model,
+            fields=native_fields,
+            op=op,
+            role=role,
+            values=values,
+            dialect=DIALECT,
+        )
+    )
     check(len(payload.encode()) <= 255000, "input too large", 413)
     # Only cache reusable plans. Each user-supplied field value must pass Blood validation.
-    if values:
+    if values and op not in ("query", "summary", "summary_exact", "many"):
         return invoke(payload)
     return prepared(payload, CORE.stat().st_mtime_ns)
 
@@ -72,18 +90,25 @@ def prepared(payload, version):
 
 
 def invoke(payload):
-    cp = subprocess.run(
-        [str(CORE)],
-        input=payload.encode(),
-        capture_output=True,
-        timeout=10,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-    )
-    if cp.returncode:
-        raise Problem(500, "Blood core rejected the request envelope")
-    data = json.loads(cp.stdout)
+    try:
+        data = planner.request(CORE, payload)
+    except (OSError, ValueError, TimeoutError) as exc:
+        raise Problem(503, "Blood planner unavailable") from exc
     check(data["status"] == 200, data["error"], data["status"])
     return data["sql"]
+
+
+class ExactSum:
+    """Compute in arbitrary precision even when a product exceeds SQLite int64."""
+
+    def __init__(self):
+        self.total = 0
+
+    def step(self, units, price):
+        self.total += units * price
+
+    def finalize(self):
+        return str(self.total)
 
 
 class Session:
@@ -113,6 +138,8 @@ def connect(write=False):
     else:
         db = sqlite3.connect(STATE / "local.sqlite3", timeout=8)
         db.row_factory = sqlite3.Row
+        db.create_aggregate("bj_exact", 2, ExactSum)
+        db.execute("PRAGMA foreign_keys=ON")
         errors = (sqlite3.IntegrityError,)
     try:
         if write:
@@ -164,8 +191,8 @@ def changes(old, new):
     for i in range(len(prev), len(new["fields"])):
         field = new["fields"][i]
         check(
-            not field["unique"] and field["kind"] != "text",
-            "adding required text or unique fields needs a backfill",
+            not field["unique"] and field["kind"] not in ("text", "reference"),
+            "adding required text, links or unique fields needs a backfill",
         )
         yield plan("add", "admin", dict(new, fields=new["fields"][: i + 1]))
 
@@ -175,11 +202,14 @@ def migrate():
     check(entries and schema(entries[-1]) == schema(), "run makemigrations first")
     with connect(True) as c:
         for sql in (
+            "CREATE TABLE IF NOT EXISTS bj_models (model TEXT PRIMARY KEY, app TEXT UNIQUE NOT NULL, definition TEXT NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS bj_batches (app TEXT, username TEXT, request_id TEXT, digest TEXT NOT NULL, receipt TEXT NOT NULL, PRIMARY KEY(app,username,request_id))",
             "CREATE TABLE IF NOT EXISTS bj_migrations (app TEXT, sequence_id INTEGER, digest TEXT NOT NULL, PRIMARY KEY(app,sequence_id))",
             "CREATE TABLE IF NOT EXISTS bj_users (username TEXT PRIMARY KEY, pwd TEXT NOT NULL, seed TEXT NOT NULL, role TEXT NOT NULL, counter BIGINT NOT NULL, attempts INTEGER DEFAULT 0, blocked BIGINT DEFAULT 0)",
             "CREATE TABLE IF NOT EXISTS bj_sessions (digest TEXT PRIMARY KEY, username TEXT NOT NULL, expires BIGINT NOT NULL, kind TEXT NOT NULL)",
             "CREATE TABLE IF NOT EXISTS bj_studio (app TEXT, version INTEGER, state TEXT, content TEXT, author TEXT, stamp BIGINT, PRIMARY KEY(app,version))",
             "CREATE TABLE IF NOT EXISTS bj_audit (app TEXT, event_id TEXT PRIMARY KEY, stamp BIGINT, username TEXT, action TEXT, row_id BIGINT, detail TEXT)",
+            "CREATE INDEX IF NOT EXISTS bj_audit_recent ON bj_audit(app,stamp DESC)",
         ):
             c.execute(sql)
         done = c.all(
@@ -197,10 +227,30 @@ def migrate():
                     "migration history changed",
                 )
             else:
+                for field in new["fields"]:
+                    if field["kind"] == "reference":
+                        check(
+                            c.one(
+                                "SELECT app FROM bj_models WHERE model=?",
+                                (field["target"],),
+                            ),
+                            "migrate the referenced app first",
+                        )
                 for sql in changes(old, new):
                     c.execute(sql)
                 c.execute("INSERT INTO bj_migrations VALUES(?,?,?)", (APP, i, digest))
             old = new
+        c.execute(
+            "INSERT INTO bj_models(model,app,definition) VALUES(?,?,?) ON CONFLICT(model) DO UPDATE SET definition=excluded.definition WHERE bj_models.app=excluded.app",
+            (old["model"], APP, packed(old)),
+        )
+        check(
+            c.one("SELECT app FROM bj_models WHERE model=?", (old["model"],))["app"]
+            == APP,
+            "model name in use",
+        )
+        if index := plan("index", "admin", old):
+            c.execute(index)
 
 
 def ready():

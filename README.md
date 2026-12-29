@@ -8,6 +8,18 @@ Define a resource once. Blood generates parameterized SQL plans, checks roles an
 
 ![Example data in the English inventory view](docs/inventory.png)
 
+## What's new in 0.2.0
+
+- **Query the full catalog.** Search text fields, filter stock levels, sort and page through matches. Counts, quantities and valuation use the same snapshot as the rows.
+- **Post a delivery once.** Select up to 50 items, enter signed changes and a reason, then preview the balances. Confirmation applies the whole receipt or none of it. The backend recognizes retries.
+- **Connect apps.** Generate required foreign keys, search for linked records in forms and load each page's related records in batches.
+- **Publish English and Arabic field names.** Review a private Studio draft and watch a second authenticated tab update on publish.
+- **Keep the native planner running.** The host reuses a bounded stdio worker across calls. See [reproducible Django comparisons](docs/benchmarks.md) for the measured read workloads and limits.
+
+### Upgrade from 0.1
+
+Stop your local server and keep a private backup of the project database. Update the source, activate your environment, run `python manage.py build`, then `python manage.py migrate` for each app, starting with the parent apps. The default inventory schema and existing users are preserved. Launch checks for an outdated build and migrates the selected app. MCP tool results now use a page object. Update clients that expected a bare array.
+
 ## Quick start
 
 Use a private development machine with Python 3.12 or newer, SQLite 3.35 or newer, [Blood 0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26) and Clang 16+. For Windows x64 also install the Windows SDK, Visual Studio C++ Build Tools and lld-link. Put the compiler tools on PATH. See the [upstream Windows instructions](https://github.com/anomalyco/blood/blob/dev/docs/windows-bootstrap.md). Windows support is experimental.
@@ -43,7 +55,7 @@ python manage.py runserver
 | Area | Working implementation |
 | --- | --- |
 | Project and app commands | new, startapp, build, check, launch, runserver, test, benchmark |
-| Data | A flat model per app, SQLite and PostgreSQL, typed fields, parameterized CRUD, forward-only additive migrations |
+| Data | One model per app, required cross-app references, SQLite and PostgreSQL, typed CRUD and additive migrations |
 | Presentation | Jinja shell, form generation, English/Arabic inventory, RTL, mobile view, manifest, Studio previews |
 | Authentication | Argon2id password hashes, mandatory TOTP, replay checks, throttling, expiring sessions, CSRF and origin enforcement |
 | Admin | Admin, editor and viewer roles, revision checks, stock ledger, Studio revisions and restore |
@@ -65,9 +77,23 @@ python manage.py runserver --port 8878
 
 In PowerShell use `$env:BJ_APP='supplier'`. An app is a model selection, not a security boundary. One project shares user accounts across apps. Use separate projects and databases for unrelated users. To scaffold another project, run `python manage.py new ../myproject` and follow Quick start in the new directory.
 
-Edit the app's model.json and repeat makemigrations, migrate and test. Fields support text, integer, money and one stock column. The limit for text is UTF-8 bytes. Use non-reserved, lowercase SQL identifiers. Additive migrations support non-unique numeric fields with a zero default. Other schema changes require an explicit reviewed backfill. Migration files are immutable once applied. The example adds price in its second migration. Tests check that older records keep their IDs and quantities.
+Edit the app's model.json and repeat makemigrations, migrate and test. Fields support text, integer, money, reference and one stock column. The limit for text is UTF-8 bytes. Use non-reserved, lowercase SQL identifiers. Additive migrations support non-unique numeric fields with a zero default. Other schema changes require an explicit reviewed backfill. Migration files are immutable once applied. The example adds price in its second migration. Tests check that older records keep their IDs and quantities.
 
-### Verify a checkout
+### Create a linked resource
+
+After migrating inventory, create an inspection model with a required product. Run in PowerShell.
+
+```powershell
+python manage.py startapp inspection --belongs-to inventory
+$env:BJ_APP = 'inspection'
+python manage.py makemigrations
+python manage.py migrate
+python manage.py runserver --port 8878
+```
+
+In the inspection form, look up a product by name or SKU. The database rejects a nonexistent product and blocks deleting a referenced product. Stop the server and run `Remove-Item Env:BJ_APP` to return to inventory. Apps sharing a database share authentication and roles. Use a single browser app at a time on the same loopback host because cookies are shared across ports.
+
+## Verify a checkout
 
 ```sh
 python manage.py build
@@ -78,7 +104,7 @@ python -m playwright install chromium --only-shell
 python tests/browser.py
 ```
 
-The benchmark measures 50 uncached SQL planning calls including native process startup. See [the interfaces guide](docs/interfaces.md) for the optional PostgreSQL smoke test and protocol details.
+The benchmark measures 50 uncached SQL plans in each mode, comparing fresh processes with a persistent worker. See [the interfaces guide](docs/interfaces.md) for the optional PostgreSQL smoke test and protocol details.
 
 ### Scope
 

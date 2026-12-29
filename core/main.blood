@@ -2,7 +2,7 @@ namespace bloodjango
 
 // The host supplies identity and values. It never supplies SQL fragments.
 @derive(std.Json)
-struct Field { name: str, kind: str, limit: u64, unique: bool }
+struct Field { name: str, kind: str, limit: u64, unique: bool, target: str }
 
 @derive(std.Json)
 struct Request {
@@ -32,14 +32,17 @@ fn identifier(s: str) -> bool {
 fn allowed(role: str, op: str) -> bool {
     if role == "admin" { return true }
     if role != "editor" && role != "viewer" { return false }
-    if op == "get" || op == "list" || op == "schema" { return true }
+    if op == "get" || op == "list" || op == "schema" || op == "query" || op == "summary" || op == "summary_exact" || op == "many" { return true }
     role == "editor" && (op == "create" || op == "edit" || op == "adjust")
 }
 
 fn column(f: Field) -> str {
     let k = f.name
     let n = f.limit
-    let sql = if f.kind == "text" {
+    let sql = if f.kind == "reference" {
+        let link = f.target
+        "${k} BIGINT NOT NULL CHECK(${k} BETWEEN 1 AND ${n}) REFERENCES record_${link}(id) ON DELETE RESTRICT"
+    } else if f.kind == "text" {
         "${k} TEXT NOT NULL CHECK(length(${k}) BETWEEN 1 AND ${n})"
     } else {
         "${k} BIGINT NOT NULL DEFAULT 0 CHECK(${k} BETWEEN 0 AND ${n})"
@@ -57,7 +60,72 @@ fn valid(f: Field, v: str) -> bool {
         if digit < 48 || digit > 57 { return false }
         n = n * 10 + digit.to_u64() - 48
     }
-    n <= f.limit
+    n <= f.limit && (f.kind != "reference" || n > 0)
+}
+
+// Four structural choices only. Search text is always bound by the database driver.
+fn browse(r: Request, table: str, select: str, stock: str) -> Plan {
+    if r.values.len() != 4 { return invalid("query options") }
+    let sort = r.values[0]
+    let direction = r.values[1]
+    let state = r.values[2]
+    let mode = r.values[3]
+    let known = sort == "id"
+    let threshold = false
+    let money: str = ""
+    let price_max: u64 = 1
+    let quantity_max: u64 = 1
+    let terms: Vec<str> = []
+    let filters: Vec<str> = []
+    for f in r.fields {
+        let k = f.name
+        if k == sort { known = true }
+        if k == "reorder" && f.kind == "integer" { threshold = true }
+        if f.kind == "stock" { quantity_max = f.limit }
+        if f.kind == "money" && money.is_empty() {
+            money = k.clone()
+            price_max = f.limit
+        }
+        if f.kind == "text" {
+            terms.push("LOWER(${k}) LIKE LOWER(?) ESCAPE '!'")
+        }
+    }
+    if !known || (direction != "asc" && direction != "desc") { return invalid("order") }
+    if mode == "match" {
+        if terms.is_empty() { return invalid("no searchable fields") }
+        let search = std.text.join(terms," OR ")
+        filters.push("(${search})")
+    } else if mode != "all" { return invalid("search") }
+    if state == "low" && !stock.is_empty() && threshold {
+        filters.push("${stock}<=reorder")
+    } else if state == "empty" && !stock.is_empty() {
+        filters.push("${stock}=0")
+    } else if state != "all" { return invalid("stock filter") }
+    let clause: str = ""
+    if !filters.is_empty() {
+        clause.push(" WHERE ")
+        clause.push(std.text.join(filters," AND "))
+    }
+    if r.op == "query" {
+        let order = if direction == "asc" { "ASC" } else { "DESC" }
+        let tie = if sort == "id" { "" } else { ",id ASC" }
+        return ok("${select}${clause} ORDER BY ${sort} ${order}${tie} LIMIT ? OFFSET ?")
+    }
+    let stats = "COUNT(*) AS records"
+    if !stock.is_empty() {
+        if r.op == "summary" { stats.push(",SUM(${stock}) AS units") }
+        else { stats.push(",bj_exact(${stock},1) AS units") }
+        if state == "low" { stats.push(",COUNT(*) AS low") }
+        else if threshold { stats.push(",COUNT(CASE WHEN ${stock}<=reorder THEN 1 END) AS low") }
+        if !money.is_empty() {
+            if r.dialect == "postgres" { stats.push(",SUM(CAST(${stock} AS NUMERIC)*${money}) AS worth") }
+            else if r.op == "summary" && price_max <= 9223372036854775807 / quantity_max {
+                stats.push(",SUM(${stock}*${money}) AS worth")
+            }
+            else { stats.push(",bj_exact(${stock},${money}) AS worth") }
+        }
+    }
+    ok("SELECT ${stats} FROM ${table}${clause}")
 }
 
 fn plan(r: Request) -> Plan {
@@ -75,7 +143,10 @@ fn plan(r: Request) -> Plan {
         let f = r.fields[i]
         let k = f.name
         if !identifier(k) || cols.contains(k) || k == "id" || k == "revision" { return invalid("identifier") }
-        if f.kind != "text" && f.kind != "stock" && f.kind != "money" && f.kind != "integer" { return invalid("kind") }
+        if f.kind == "reference" {
+            if !identifier(f.target) || f.target == r.model { return invalid("reference") }
+        } else if !f.target.is_empty() { return invalid("target") }
+        if f.kind != "reference" && f.kind != "text" && f.kind != "stock" && f.kind != "money" && f.kind != "integer" { return invalid("kind") }
         if f.limit < 1 || f.limit > 999999999999999 { return invalid("range") }
         if writing && !valid(f, r.values[i]) { return invalid(k) }
         if f.kind == "stock" {
@@ -87,8 +158,24 @@ fn plan(r: Request) -> Plan {
         slots.push("?")
         edits.push("${k}=?")
     }
+    if r.op == "index" {
+        for f in r.fields {
+            if !stock.is_empty() && f.name == "reorder" && f.kind == "integer" {
+                return ok("CREATE INDEX IF NOT EXISTS bj_low_${table} ON ${table} (id) WHERE ${stock}<=reorder")
+            }
+        }
+        return ok("")
+    }
     let names = std.text.join(cols, ",")
     let select = "SELECT id,revision,${names} FROM ${table}"
+    if r.op == "many" {
+        if r.values.is_empty() || r.values.len() > 500 { return invalid("key count") }
+        let marks: Vec<str> = []
+        for _ in 0..r.values.len() { marks.push("?") }
+        let keys = std.text.join(marks,",")
+        return ok("${select} WHERE id IN (${keys})")
+    }
+    if r.op == "query" || r.op == "summary" || r.op == "summary_exact" { return browse(r,table,select,stock) }
     let id = if r.dialect == "postgres" { "BIGSERIAL PRIMARY KEY" } else { "INTEGER PRIMARY KEY AUTOINCREMENT" }
     let columns = std.text.join(defs, ",")
     let last = defs[defs.len()-1]
@@ -109,11 +196,45 @@ fn plan(r: Request) -> Plan {
 }
 
 pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
-    let input = std.sys.Stdio.read_all_bytes(262144)?.to_str()?
-    let req = std.json.decode<Request>(input)?
-    let result = plan(req)
-    std.sys.Stdio.write_out(std.json.encode(result))?
-    std.sys.Stdio.write_out("\n")?
+    // Newline-delimited requests. A single non-terminated request at EOF also works.
+    let buf = std.bytes.Bytes.new()
+    while true {
+        let n = std.sys.Stdio.read_in(mut buf)?
+        if buf.len() > 524288 { return }
+        while buf.len() > 0 {
+            let end = std.bytes.find_byte(buf,0,buf.len(),10)
+            if end > 262144 { return }
+            if end == buf.len() && n > 0 { break }
+            let input = buf.to_str_range(0,end)?
+            let req = std.json.decode<Request>(input)?
+            let result = plan(req)
+            let line = std.json.encode(result)
+            line.push("\n")
+            std.sys.Stdio.write_out(line)?
+            if end == buf.len() { return }
+            buf.consume(end + 1)
+        }
+        if n == 0 { return }
+    }
+}
+
+test "safe query order and literal matching" {
+    let r = Request {
+        op: "query", role: "viewer", model: "item",
+        fields: [Field {name: "label", kind: "text", limit: 80, target: "", unique: false}],
+        values: ["label","asc","all","match"], dialect: "sqlite"
+    }
+    assert plan(r).sql.contains("LOWER(?) ESCAPE '!'")
+    assert plan(r).sql.contains("ORDER BY label ASC,id ASC")
+}
+
+test "unrecognized sort is rejected" {
+    let r = Request {
+        op: "query", role: "viewer", model: "item",
+        fields: [Field {name: "label", kind: "text", limit: 80, target: "", unique: false}],
+        values: ["other","desc","all","all"], dialect: "sqlite"
+    }
+    assert plan(r).status == 422
 }
 
 test "read-only role" {
@@ -129,7 +250,7 @@ test "identifier safety" {
     assert !identifier("1")
 }
 test "stock bounds" {
-    let f = Field { name: "qty", kind: "stock", limit: 100, unique: false }
+    let f = Field { name: "qty", kind: "stock", limit: 100, target: "", unique: false }
     assert valid(f, "0") && valid(f, "100")
     assert !valid(f, "101") && !valid(f, "-1") && !valid(f, "1.3")
 }
@@ -137,7 +258,7 @@ test "stock bounds" {
 test "no field values in the SQL plan" {
     let r = Request {
         op: "create", role: "editor", model: "item",
-        fields: [Field {name: "title", kind: "text", limit: 80, unique: false}],
+        fields: [Field {name: "title", kind: "text", limit: 80, target: "", unique: false}],
         values: ["O'Brien"], dialect: "sqlite"
     }
     let result = plan(r)
@@ -148,10 +269,16 @@ test "no field values in the SQL plan" {
 test "withdrawals are guarded in the database" {
     let r = Request {
         op: "adjust", role: "editor", model: "part",
-        fields: [Field {name: "qty", kind: "stock", limit: 1000, unique: false}],
+        fields: [Field {name: "qty", kind: "stock", limit: 1000, target: "", unique: false}],
         values: [], dialect: "postgres"
     }
     let result = plan(r)
     assert result.status == 200
     assert result.sql.contains("revision=? AND qty+?>=0")
+}
+
+test "reference requires positive identifiers and restricts deletion" {
+    let f = Field { name: "owner_id", kind: "reference", target: "account", limit: 50000, unique: false }
+    assert !valid(f,"0") && valid(f,"123")
+    assert column(f).contains("REFERENCES record_account(id) ON DELETE RESTRICT")
 }

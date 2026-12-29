@@ -2,10 +2,12 @@
 
 import json
 import re
+import sqlite3
 import time
 import uuid
+from contextlib import contextmanager
 
-from .db import APP, Problem, check, connect, packed, plan
+from .db import APP, PG, fingerprint, Problem, check, connect, packed, plan
 
 
 def number(n, low=1, high=2**62):
@@ -37,17 +39,22 @@ def get_layout(db, model, draft=False):
     )
     first = [f["name"] for f in model["fields"]]
     base = {
-        "title": "Inventory",
-        "title_ar": "المخزون",
+        "title": "Inventory"
+        if model["model"] == "product"
+        else model["model"].replace("_", " ").title(),
+        "title_ar": "المخزون" if model["model"] == "product" else model["model"],
         "accent": "teal",
         "compact": False,
         "metrics": True,
         "journal": True,
         "columns": first,
+        "labels": {},
     }
+    content = json.loads(row["content"]) if row else base
+    content.setdefault("labels", {})
     return {
         "version": row["version"] if row else 0,
-        "layout": json.loads(row["content"]) if row else base,
+        "layout": content,
         "state": row["state"] if row else "published",
     }
 
@@ -55,7 +62,7 @@ def get_layout(db, model, draft=False):
 def check_layout(layout, m):
     check(
         isinstance(layout, dict)
-        and set(layout)
+        and set(layout) - {"labels"}
         == {"title", "title_ar", "accent", "compact", "metrics", "journal", "columns"}
     )
     for k in ["title", "title_ar"]:
@@ -79,7 +86,112 @@ def check_layout(layout, m):
         and len(cols) == len(set(cols)),
         "choose at least one distinct field",
     )
+    labels = layout.get("labels", {})
+    check(type(labels) is dict and labels.keys() <= set(known), "unknown label field")
+    for pair in labels.values():
+        check(
+            type(pair) is list
+            and len(pair) == 2
+            and all(
+                isinstance(title, str)
+                and len(title) <= 40
+                and not re.search(r"[<>\x00-\x1f]", title)
+                for title in pair
+            ),
+            "invalid bilingual labels",
+        )
     return layout
+
+
+class Snapshot:
+    """Reuse one read transaction for a report or a sequence of related reads."""
+
+    def __init__(self, db, model, role):
+        self.db, self.m, self.role = db, model, role
+        self.fields = model["fields"]
+        self._get = plan("get", role, model)
+        self._list = plan("list", role, model)
+
+    def get(self, pk):
+        row = self.db.one(self._get, [number(pk)])
+        check(row, "missing record", 404)
+        return row
+
+    def latest(self, limit=100, offset=0):
+        return self.db.all(
+            self._list, [number(limit, 1, 500), number(offset, 0, 10000000)]
+        )
+
+    def parent(self, field):
+        link = next(
+            (f for f in self.fields if f["kind"] == "reference" and f["name"] == field),
+            None,
+        )
+        check(link, "unknown link")
+        entry = self.db.one(
+            "SELECT definition FROM bj_models WHERE model=?", (link["target"],)
+        )
+        check(entry, "migrate linked app first", 409)
+        return json.loads(entry["definition"])
+
+    def related(self, field, rows):
+        model = self.parent(field)
+        keys = sorted({number(row[field]) for row in rows})
+        if not keys:
+            return {}
+        sql = plan("many", self.role, model, ["?"] * len(keys))
+        return {str(row["id"]): row for row in self.db.all(sql, keys)}
+
+    def query(self, /, **options):
+        """Page and aggregates always see a single snapshot."""
+        role = self.role
+        check(options.keys() <= {"q", "state", "sort", "direction", "offset", "limit"})
+        q = options.get("q", "")
+        check(isinstance(q, str) and len(q) <= 120 and "\0" not in q, "invalid search")
+        q = q.strip()
+        sort = options.get("sort", "id")
+        direction = options.get("direction", "desc")
+        state = options.get("state", "all")
+        check(sort in ["id", *(f["name"] for f in self.fields)], "invalid sort")
+        check(
+            direction in ("asc", "desc") and state in ("all", "low", "empty"),
+            "invalid filter",
+        )
+        limit = number(options.get("limit", 50), 1, 500)
+        offset = number(options.get("offset", 0), 0, 10000000)
+        choices = (sort, direction, state, "match" if q else "all")
+        page = plan("query", role, self.m, choices)
+        aggregate = plan("summary", role, self.m, choices)
+        args = []
+        if q:
+            like = (
+                "%" + q.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"
+            )
+            args = [like for f in self.fields if f["kind"] == "text"]
+        db = self.db
+        try:
+            totals = db.one(aggregate, args)
+        except sqlite3.OperationalError as error:
+            if "integer overflow" not in str(error):
+                raise
+            totals = db.one(plan("summary_exact", role, self.m, choices), args)
+        for name in ("units", "worth"):
+            if name in totals:
+                totals[name] = str(totals[name] or 0)
+        rows = db.all(page, [*args, limit, offset])
+        related = {
+            f["name"]: self.related(f["name"], rows)
+            for f in self.fields
+            if f["kind"] == "reference"
+        }
+        return dict(
+            rows=rows,
+            related=related,
+            totals=totals,
+            offset=offset,
+            limit=limit,
+            more=offset + len(rows) < totals["records"],
+        )
 
 
 class Resources:
@@ -138,9 +250,123 @@ class Resources:
                 ),
             )
 
+    @contextmanager
+    def snapshot(self, user):
+        role = user["role"]
+        plan("list", role, self.m)
+        with connect() as db:
+            db.execute(
+                "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"
+                if PG
+                else "BEGIN"
+            )
+            yield Snapshot(db, self.m, role)
+
+    def batch(self, user, action, data):
+        """Fail the entire receipt on any conflict. Replays never issue stock twice."""
+        check(self.stock, "stock field required")
+        update = plan("adjust", user["role"], self.m)
+        get = plan("get", user["role"], self.m)
+        check(
+            set(data) == {"request_id", "reason", "lines"},
+            "expected request_id, reason, lines",
+        )
+        key, reason, lines = data["request_id"], data["reason"], data["lines"]
+        check(
+            isinstance(key, str) and re.fullmatch("[a-zA-Z0-9_-]{12,80}", key),
+            "invalid receipt key",
+        )
+        check(
+            isinstance(reason, str)
+            and reason.strip()
+            and len(reason) <= 120
+            and not re.search(r"[\x00-\x1f]", reason),
+            "enter a short reason",
+        )
+        check(type(lines) is list and 1 <= len(lines) <= 50, "choose 1 to 50 rows")
+        seen = set()
+        for line in lines:
+            check(type(line) is dict and set(line) == {"id", "revision", "delta"})
+            pk = number(line["id"])
+            check(pk not in seen, "duplicate row")
+            seen.add(pk)
+            number(line["revision"])
+            check(number(line["delta"], -100000000, 100000000) != 0, "zero change")
+        maximum = next(f["limit"] for f in self.fields if f["name"] == self.stock)
+        digest = fingerprint(packed(data))
+        scope = (APP, user["username"], key)
+        commit = action == "batch.apply"
+        with connect(True) as db:
+            old = db.one(
+                "SELECT digest,receipt FROM bj_batches WHERE app=? AND username=? AND request_id=?",
+                scope,
+            )
+            if old:
+                check(
+                    commit and old["digest"] == digest, "receipt key already used", 409
+                )
+                return dict(json.loads(old["receipt"]), replayed=True)
+            changes = []
+            for line in lines:
+                pk, rev, delta = line["id"], line["revision"], line["delta"]
+                before = db.one(get, (pk,))
+                check(
+                    before and before["revision"] == rev,
+                    f"row {pk} changed, reload first",
+                    409,
+                )
+                qty = before[self.stock] + delta
+                check(
+                    0 <= qty <= maximum,
+                    f"stock outside allowed range for row {pk}",
+                    409,
+                )
+                if commit:
+                    after = db.one(update, (delta, pk, rev, delta))
+                    check(after, "stock changed during confirmation", 409)
+                    audit(
+                        db,
+                        user,
+                        "adjust",
+                        pk,
+                        dict(
+                            before=before,
+                            after=after,
+                            reason=reason.strip(),
+                            receipt=key,
+                        ),
+                    )
+                changes.append(
+                    dict(id=pk, before=before[self.stock], after=qty, revision=rev + 1)
+                )
+            result = dict(
+                request_id=key,
+                reason=reason.strip(),
+                changes=changes,
+                committed=commit,
+                replayed=False,
+            )
+            if commit:
+                db.execute(
+                    "INSERT INTO bj_batches VALUES(?,?,?,?,?)",
+                    (*scope, digest, packed(result)),
+                )
+            return result
+
     def act(self, user, op, d):
         check(type(d) is dict)
         role = user["role"]
+        if op == "lookup":
+            check(d.keys() <= {"field", "q", "offset", "limit"})
+            with self.snapshot(user) as read:
+                target = read.parent(d.get("field"))
+                lookup = Snapshot(read.db, target, role)
+                return lookup.query(**{k: v for k, v in d.items() if k != "field"})
+        if op == "query":
+            with self.snapshot(user) as read:
+                return read.query(**d)
+        if op in ("batch.preview", "batch.apply"):
+            return self.batch(user, op, d)
         if op.startswith("studio."):
             return self.studio(user, op[7:], d)
         if op == "schema":
@@ -231,7 +457,11 @@ def describe(m):
         f["name"]: (
             {"type": "string", "maxLength": f["limit"], "minLength": 1}
             if f["kind"] == "text"
-            else {"type": "integer", "maximum": f["limit"], "minimum": 0}
+            else {
+                "type": "integer",
+                "maximum": f["limit"],
+                "minimum": 1 if f["kind"] == "reference" else 0,
+            }
         )
         for f in m["fields"]
     }
@@ -283,10 +513,68 @@ def describe(m):
     root = "/api/" + m["model"]
     route(root, "get")
     route(root, "post", {"fields": attrs})
+    route(root + "/query", "get")
+    paths[root + "/query"]["get"]["parameters"] = [
+        {"name": name, "in": "query", "schema": spec}
+        for name, spec in {
+            "q": {"type": "string", "maxLength": 120},
+            "state": {"enum": ["all", "low", "empty"]},
+            "sort": {"enum": ["id", *types]},
+            "direction": {"enum": ["asc", "desc"]},
+            "offset": {"type": "integer", "minimum": 0, "maximum": 10000000},
+            "limit": {"type": "integer", "minimum": 1, "maximum": 500},
+        }.items()
+    ]
     route(root + "/{id}", "get")
     route(root + "/{id}", "put", {"fields": attrs, "revision": integer})
     route(root + "/{id}", "delete", {"revision": integer})
+    links = [f["name"] for f in m["fields"] if f["kind"] == "reference"]
+    if links:
+        route(root + "/lookup", "get")
+        paths[root + "/lookup"]["get"]["parameters"] = [
+            {
+                "name": "field",
+                "in": "query",
+                "required": True,
+                "schema": {"enum": links},
+            },
+            *[
+                item
+                for item in paths[root + "/query"]["get"]["parameters"]
+                if item["name"] in ("q", "limit", "offset")
+            ],
+        ]
     if any(f["kind"] == "stock" for f in m["fields"]):
+        delta = {
+            "type": "integer",
+            "minimum": -100000000,
+            "maximum": 100000000,
+            "not": {"const": 0},
+        }
+        row = {
+            "type": "object",
+            "required": ["id", "revision", "delta"],
+            "additionalProperties": False,
+            "properties": {"id": integer, "revision": integer, "delta": delta},
+        }
+        for suffix in ("/batch/preview", "/batch/apply"):
+            route(
+                root + suffix,
+                "post",
+                {
+                    "lines": {
+                        "type": "array",
+                        "items": row,
+                        "minItems": 1,
+                        "maxItems": 50,
+                    },
+                    "request_id": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z0-9_-]{12,80}$",
+                    },
+                    "reason": {"type": "string", "minLength": 1, "maxLength": 120},
+                },
+            )
         route(
             root + "/{id}/adjust",
             "post",
@@ -294,7 +582,7 @@ def describe(m):
         )
     return {
         "openapi": "3.1.0",
-        "info": {"title": m["model"], "version": "0.1.0"},
+        "info": {"title": m["model"], "version": "0.2.0"},
         "paths": paths,
         "components": {
             "securitySchemes": {

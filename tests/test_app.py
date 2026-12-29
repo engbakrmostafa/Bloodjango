@@ -243,6 +243,276 @@ class App(unittest.TestCase):
         self.assertIn("content", out[2]["result"])
         self.assertIn("error", out[3])
 
+    def receipt(self, *rows):
+        return dict(
+            request_id=secrets.token_hex(16),
+            reason="Goods in",
+            lines=[dict(id=r["id"], revision=r["revision"], delta=1) for r in rows],
+        )
+
+    def test_snapshot_is_bounded(self):
+        item = self.app.act(admin, "create", sample())
+        with self.app.snapshot(viewer) as snap:
+            self.assertEqual(snap.get(item["id"]), item)
+            self.assertEqual(snap.latest(1), [item])
+            self.assertEqual(snap.query(q=item["sku"])["rows"], [item])
+            with self.assertRaises(Problem):
+                snap.latest(501)
+        with self.assertRaises(Problem):
+            with self.app.snapshot(dict(viewer, role="invalid")):
+                pass
+
+    def test_batch_preview_and_retry(self):
+        products = [self.app.act(editor, "create", sample()) for _ in range(2)]
+        data = self.receipt(*products)
+        preview = self.app.act(editor, "batch.preview", data)
+        self.assertFalse(preview["committed"])
+        self.assertEqual(self.app.act(viewer, "get", products[0]), products[0])
+        result = self.app.act(editor, "batch.apply", data)
+        self.assertEqual(result["changes"], preview["changes"])
+        self.assertEqual(
+            self.app.act(editor, "batch.apply", data), dict(result, replayed=True)
+        )
+        self.assertEqual(self.app.act(viewer, "get", products[0])["stock"], 5)
+        with self.assertRaises(Problem):
+            self.app.act(editor, "batch.apply", dict(data, reason="different"))
+        self.assertEqual(
+            len(
+                [
+                    e
+                    for e in self.app.act(viewer, "audit", {})
+                    if data["request_id"] in e["detail"]
+                ]
+            ),
+            2,
+        )
+
+    def test_batch_rolls_back_data_and_ledger(self):
+        items = [self.app.act(editor, "create", sample()) for _ in range(2)]
+        data = self.receipt(*items)
+        data["lines"][1]["delta"] = -20
+        for action in ("batch.preview", "batch.apply"):
+            with self.assertRaises(Problem):
+                self.app.act(editor, action, data)
+        self.assertEqual(self.app.act(viewer, "get", items[0]), items[0])
+        self.assertFalse(
+            any(
+                data["request_id"] in e["detail"]
+                for e in self.app.act(viewer, "audit", {})
+            )
+        )
+        data["lines"][1]["delta"] = 2
+        self.app.act(editor, "batch.preview", data)
+        self.app.act(editor, "adjust", dict(items[1], delta=-1))
+        with self.assertRaises(Problem):
+            self.app.act(editor, "batch.apply", data)
+        self.assertEqual(self.app.act(viewer, "get", items[0]), items[0])
+
+    def test_batch_permissions_and_bounds(self):
+        item = self.app.act(editor, "create", sample())
+        for action in ("batch.preview", "batch.apply"):
+            with self.assertRaises(Problem) as problem:
+                self.app.act(viewer, action, self.receipt(item))
+            self.assertEqual(problem.exception.status, 403)
+        for data in (
+            self.receipt(),
+            self.receipt(item, item),
+            dict(self.receipt(item), reason=" "),
+            dict(self.receipt(item), request_id="abc"),
+            self.receipt(*[dict(item, id=i + 1) for i in range(51)]),
+        ):
+            with self.assertRaises(Problem):
+                self.app.act(editor, "batch.apply", data)
+
+    def test_concurrent_replay(self):
+        item = self.app.act(editor, "create", sample())
+        data = self.receipt(item)
+        with concurrent.futures.ThreadPoolExecutor(4) as pool:
+            booked = list(
+                pool.map(lambda _: self.app.act(editor, "batch.apply", data), range(4))
+            )
+        self.assertEqual(sum(not r["replayed"] for r in booked), 1)
+        self.assertEqual(self.app.act(viewer, "get", item)["stock"], 5)
+
+    def test_catalog_large_exact_totals(self):
+        with db.connect(True) as c:
+            c.db.executemany(
+                "INSERT INTO record_product (sku,name,stock,reorder,price) VALUES (?,?,?,?,?)",
+                [(f"mass-{i}", "Large", 100000000, 0, 999999900) for i in range(105)],
+            )
+        report = self.app.act(
+            viewer, "query", dict(q="MaSs-", limit=2, sort="sku", direction="asc")
+        )
+        self.assertEqual(
+            report["totals"],
+            dict(
+                records=105,
+                units="10500000000",
+                low=0,
+                worth=str(105 * 100000000 * 999999900),
+            ),
+        )
+        self.assertTrue(report["more"])
+        last = self.app.act(
+            viewer,
+            "query",
+            dict(q="mass-", offset=104, limit=2, sort="sku", direction="asc"),
+        )
+        self.assertFalse(last["more"])
+        self.assertEqual(len(last["rows"]), 1)
+        self.assertEqual(report["totals"], last["totals"])
+
+    def test_search_escaping_permissions_and_ties(self):
+        items = [
+            self.app.act(admin, "create", sample(name="قلم!_% خاص", stock=0))
+            for _ in range(2)
+        ]
+        self.app.act(admin, "create", sample(name="قلم!99 خاص"))
+        report = self.app.act(
+            viewer, "query", dict(q="قلم!_%", sort="stock", state="empty")
+        )
+        self.assertEqual(report["rows"], items)
+        self.assertEqual(report["totals"]["low"], 2)
+        for opts in (
+            dict(sort="does_not_exist"),
+            dict(direction="sideways"),
+            dict(state="none"),
+            dict(q="x" * 121),
+            dict(limit=True),
+            dict(offset=-1),
+            dict(extra=4),
+        ):
+            with self.assertRaises(Problem):
+                self.app.act(viewer, "query", opts)
+
+    def test_worker_reuses_and_recovers(self):
+        db.plan("create", "editor", self.app.m, ["X", "item", "1", "2", "4"])
+        worker = db.planner.child
+
+        def send(i):
+            try:
+                db.plan(
+                    "create",
+                    "editor",
+                    self.app.m,
+                    ["Y", "مخزون" if i % 2 else "", "1", "2", "4"],
+                )
+                return True
+            except Problem as e:
+                self.assertEqual(e.status, 422)
+                return False
+
+        with concurrent.futures.ThreadPoolExecutor(8) as pool:
+            self.assertEqual(list(pool.map(send, range(40))), [False, True] * 20)
+        self.assertIs(worker, db.planner.child)
+        worker.kill()
+        worker.wait(timeout=5)
+        self.assertTrue(send(1))
+        self.assertIsNot(worker, db.planner.child)
+
+    def test_reference_integrity_and_eager_loading(self):
+        item = self.app.act(admin, "create", sample(stock=0))
+        folder = Path(sandbox.name) / "inspection"
+        subprocess.run(
+            [
+                sys.executable,
+                "manage.py",
+                "startapp",
+                "inspection",
+                "--belongs-to",
+                "inventory",
+            ],
+            check=True,
+            cwd=ROOT,
+            capture_output=True,
+        )
+        with (
+            patch.object(db, "APPDIR", folder),
+            patch.object(db, "APP", "inspection"),
+            patch("bloodjango.service.APP", "inspection"),
+        ):
+            self.assertTrue(db.make())
+            db.migrate()
+            linked = Resources(db.ready())
+            for key in (0, item["id"] + 999):
+                with self.assertRaises(Problem):
+                    linked.act(
+                        editor,
+                        "create",
+                        dict(fields=dict(name="Invalid", product_id=key)),
+                    )
+            cards = [
+                linked.act(
+                    editor,
+                    "create",
+                    dict(fields=dict(name=title, product_id=item["id"])),
+                )
+                for title in ("First", "Second")
+            ]
+            self.assertEqual(
+                linked.act(viewer, "lookup", {"field": "product_id", "q": item["sku"]})[
+                    "rows"
+                ],
+                [item],
+            )
+            page = linked.act(viewer, "query", {})
+            self.assertEqual(page["related"], {"product_id": {str(item["id"]): item}})
+            self.assertEqual(page["rows"], cards[::-1])
+            with self.assertRaises(Problem):
+                linked.act(viewer, "lookup", {"field": "unknown"})
+        with self.assertRaises(Problem) as err:
+            self.app.act(admin, "delete", item)
+        self.assertEqual(err.exception.status, 409)
+
+    def test_bilingual_validation(self):
+        draft = self.app.act(admin, "studio.read", {})
+        for labels in (
+            {"bad": ["x", "y"]},
+            {"name": ["<name>", "اسم"]},
+            {"sku": ["missing"]},
+        ):
+            with self.assertRaises(Problem):
+                self.app.act(
+                    admin,
+                    "studio.save",
+                    dict(draft, layout=dict(draft["layout"], labels=labels)),
+                )
+
+    def test_stdio_receipt(self):
+        item = self.app.act(admin, "create", sample())
+        data = self.receipt(item)
+        out = self.pipe(
+            "stdio",
+            [
+                dict(method="login", params=account("editor")),
+                dict(method="batch.preview", params=data),
+                dict(method="batch.apply", params=data),
+                dict(method="query", params={"q": item["sku"]}),
+            ],
+        )
+        self.assertFalse(out[1]["result"]["committed"])
+        self.assertTrue(out[2]["result"]["committed"])
+        self.assertEqual(out[3]["result"]["rows"][0]["stock"], 5)
+
+    def test_mcp_beyond_page_one(self):
+        item = self.app.act(admin, "create", sample(stock=0, sku="LAST-REORDER"))
+        with db.connect(True) as c:
+            c.db.executemany(
+                "INSERT INTO record_product (sku,name,stock,reorder,price) VALUES (?,?,?,?,?)",
+                [(f"page-{i}", "Large", 10, 0, 2) for i in range(102)],
+            )
+        request = {
+            "method": "tools/call",
+            "params": {
+                "name": "low_stock",
+                "arguments": {"q": "last-reorder", "limit": 1},
+            },
+        }
+        result = self.pipe("mcp", [request], auth.login(**account(), kind="mcp"))[0][
+            "result"
+        ]
+        self.assertEqual(json.loads(result["content"][0]["text"])["rows"], [item])
+
 
 class BrowserAPI(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
@@ -252,6 +522,54 @@ class BrowserAPI(unittest.IsolatedAsyncioTestCase):
 
     async def asyncTearDown(self):
         await self.client.close()
+
+    async def test_http_query_and_batch_guards(self):
+        h = self.headers
+        token = (
+            (await self.client.post("/login", json=account("editor"), headers=h))
+            .cookies["bj"]
+            .value
+        )
+        h["Cookie"] = "bj=" + token
+        h["X-CSRF"] = auth.csrf(token)
+        data = sample(stock=0)
+        item = await (
+            await self.client.post("/api/product", json=data, headers=h)
+        ).json()
+        req = await self.client.get(
+            "/api/product/query", params={"q": item["sku"], "state": "low"}, headers=h
+        )
+        self.assertEqual((await req.json())["rows"], [item])
+        body = dict(
+            request_id=secrets.token_hex(12),
+            reason="Supplier",
+            lines=[dict(id=item["id"], revision=1, delta=2)],
+        )
+        url = "/api/product/batch/"
+        self.assertEqual(
+            (
+                await self.client.post(
+                    url + "apply", json=body, headers=dict(h, **{"X-CSRF": "bad"})
+                )
+            ).status,
+            403,
+        )
+        for phase in ("preview", "apply"):
+            response = await self.client.post(url + phase, json=body, headers=h)
+            self.assertEqual((await response.json())["committed"], phase == "apply")
+        self.assertTrue(
+            (
+                await (
+                    await self.client.post(url + "apply", json=body, headers=h)
+                ).json()
+            )["replayed"]
+        )
+        self.assertEqual(
+            (
+                await self.client.get("/api/product/query?sort=unknown", headers=h)
+            ).status,
+            422,
+        )
 
     async def test_auth_csrf_and_api(self):
         h = self.headers

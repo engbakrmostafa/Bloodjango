@@ -38,7 +38,8 @@ with tempfile.TemporaryDirectory() as sandbox:
     try:
         with sync_playwright() as p:
             b = p.chromium.launch()
-            page = b.new_page(viewport={"width": 1280, "height": 900})
+            context = b.new_context(viewport={"width": 1280, "height": 900})
+            page = context.new_page()
             page.set_default_timeout(6000)
             errors = []
             page.on("pageerror", lambda exc: errors.append(str(exc)))
@@ -70,12 +71,44 @@ with tempfile.TemporaryDirectory() as sandbox:
             page.fill("[name=delta]", "-1")
             page.click("#confirm")
             expect(page.locator("#body tr").first.locator(".low")).to_have_text("2")
+            page.fill("#search", "HD-200")
+            expect(page.locator("#body tr")).to_have_count(1)
+            expect(page.locator("#stats .metric").first.locator("strong")).to_have_text(
+                "1"
+            )
+            page.fill("#search", "")
+            page.select_option("#state", "empty")
+            expect(page.locator("#body")).to_contain_text("KB-014")
+            expect(page.locator("#body tr")).to_have_count(1)
+            page.select_option("#state", "all")
+            expect(page.locator("#body tr")).to_have_count(7)
+            page.locator(".pick input").nth(0).check()
+            page.locator(".pick input").nth(1).check()
+            page.click("#batch")
+            page.fill("#reason", "Shipment A")
+            page.locator("#lines input").nth(0).fill("3")
+            page.locator("#lines input").nth(1).fill("-2")
+            page.click("#apply")
+            expect(page.locator("#lines output").first).to_contain_text("5")
+            expect(page.locator("#body tr").first.locator(".low")).to_have_text("2")
+            page.click("#apply")
+            expect(page.locator("#receipt")).not_to_be_visible()
+            expect(page.locator("#changes")).to_contain_text("Shipment A")
             page.goto(addr + "/studio/")
             page.wait_for_selector("#columns label")
             page.fill("[name=title]", "Warehouse")
+            page.click("summary")
+            page.fill('#captions [data-key="name"][data-lang="0"]', "Item title")
+            page.fill('#captions [data-key="name"][data-lang="1"]', "اسم المنتج")
             page.click("#design .primary")
             expect(page.locator("#publish")).to_be_enabled()
+            other = page.context.new_page()
+            other.goto(addr)
+            expect(other.locator("#heading")).to_have_text("Inventory")
+            expect(other.locator("#labels")).not_to_contain_text("Item title")
             page.click("#publish")
+            expect(other.locator("#labels")).to_contain_text("Item title")
+            other.close()
             expect(page.locator("#version")).to_contain_text("Published")
             page.goto(addr)
             expect(page.locator("#heading")).to_have_text("Warehouse")
@@ -83,6 +116,9 @@ with tempfile.TemporaryDirectory() as sandbox:
             page.click("#lang")
             expect(page.locator("html")).to_have_attribute("dir", "rtl")
             expect(page.locator("#body tr")).to_have_count(7)
+            expect(
+                page.locator("#body tr").first.locator("td").nth(2)
+            ).to_have_attribute("data-label", "اسم المنتج")
             assert page.evaluate(
                 "document.documentElement.scrollWidth <= window.innerWidth"
             )
@@ -93,7 +129,7 @@ with tempfile.TemporaryDirectory() as sandbox:
             assert not errors, errors
             b.close()
             print(
-                "Browser OK: TOTP, create, stock, private preview, publish, RTL 390, logout"
+                "Browser OK: TOTP, create, filter, batch, draft, live bilingual labels, RTL 390, logout"
             )
     finally:
         proc.terminate()

@@ -187,6 +187,24 @@ def make_app(port):
             return web.json_response(describe(resource.m))
         if parts in (["schema"], ["audit"]) and method == "GET":
             action = parts[0]
+        elif (
+            len(parts) == 2
+            and parts[0] == resource.m["model"]
+            and parts[1] in ("query", "lookup")
+            and method == "GET"
+        ):
+            action = parts[1]
+            body = dict(req.query)
+            for key in ("offset", "limit"):
+                if key in body:
+                    body[key] = int(body[key])
+        elif len(parts) == 3 and parts[:2] == [resource.m["model"], "batch"]:
+            check(
+                method == "POST" and parts[2] in ("preview", "apply"),
+                "wrong method",
+                405,
+            )
+            action = "batch." + parts[2]
         elif parts[0] == "studio":
             if method == "GET" and len(parts) == 1:
                 action = "studio.read"
@@ -219,7 +237,14 @@ def make_app(port):
                 action = "adjust"
             check(action, "wrong method", 405)
         result = await run(resource.act, user, action, body)
-        if action in ("edit", "create", "adjust", "delete", "studio.publish"):
+        if action in (
+            "edit",
+            "batch.apply",
+            "create",
+            "adjust",
+            "delete",
+            "studio.publish",
+        ):
             await invalidate()
         return web.json_response(result)
 
