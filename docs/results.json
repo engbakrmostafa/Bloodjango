@@ -1,0 +1,300 @@
+{
+  "Linux": [
+    {
+      "rows": 10000,
+      "django": "6.1.4",
+      "bloodjango": "0.2.0",
+      "python": "3.12.3",
+      "sqlite": "3.45.1",
+      "os": "Linux",
+      "metric": "median and p95 in microseconds",
+      "warm_get": {
+        "django": [
+          450.18,
+          683.89
+        ],
+        "bloodjango": [
+          25.21,
+          47.15
+        ]
+      },
+      "warm_page_50": {
+        "django": [
+          404.99,
+          602.73
+        ],
+        "bloodjango": [
+          174.0,
+          309.68
+        ]
+      },
+      "warm_low_report": {
+        "django": [
+          1512.92,
+          2246.68
+        ],
+        "bloodjango": [
+          570.43,
+          1172.44
+        ]
+      },
+      "fresh_get": {
+        "django": [
+          797.17,
+          1135.98
+        ],
+        "bloodjango": [
+          422.96,
+          610.78
+        ]
+      }
+    },
+    {
+      "rows": 10000,
+      "django": "6.1.4",
+      "bloodjango": "0.2.0",
+      "python": "3.12.3",
+      "sqlite": "3.45.1",
+      "os": "Linux",
+      "metric": "median and p95 in microseconds",
+      "warm_get": {
+        "django": [
+          623.21,
+          708.13
+        ],
+        "bloodjango": [
+          38.84,
+          53.1
+        ]
+      },
+      "warm_page_50": {
+        "django": [
+          405.77,
+          615.79
+        ],
+        "bloodjango": [
+          174.4,
+          244.69
+        ]
+      },
+      "warm_low_report": {
+        "django": [
+          1358.79,
+          1403.36
+        ],
+        "bloodjango": [
+          532.27,
+          549.5
+        ]
+      },
+      "fresh_get": {
+        "django": [
+          747.38,
+          1058.59
+        ],
+        "bloodjango": [
+          399.87,
+          560.49
+        ]
+      }
+    },
+    {
+      "rows": 10000,
+      "django": "6.1.4",
+      "bloodjango": "0.2.0",
+      "python": "3.12.3",
+      "sqlite": "3.45.1",
+      "os": "Linux",
+      "metric": "median and p95 in microseconds",
+      "warm_get": {
+        "django": [
+          301.09,
+          338.16
+        ],
+        "bloodjango": [
+          17.22,
+          26.31
+        ]
+      },
+      "warm_page_50": {
+        "django": [
+          391.85,
+          417.75
+        ],
+        "bloodjango": [
+          170.96,
+          186.55
+        ]
+      },
+      "warm_low_report": {
+        "django": [
+          1371.68,
+          1420.52
+        ],
+        "bloodjango": [
+          535.16,
+          562.39
+        ]
+      },
+      "fresh_get": {
+        "django": [
+          740.64,
+          773.61
+        ],
+        "bloodjango": [
+          397.78,
+          421.63
+        ]
+      }
+    }
+  ],
+  "Windows": [
+    {
+      "rows": 10000,
+      "django": "6.1.4",
+      "bloodjango": "0.2.0",
+      "python": "3.14.6",
+      "sqlite": "3.50.4",
+      "os": "Windows",
+      "metric": "median and p95 in microseconds",
+      "warm_get": {
+        "django": [
+          605.75,
+          1233.2
+        ],
+        "bloodjango": [
+          53.4,
+          134.1
+        ]
+      },
+      "warm_page_50": {
+        "django": [
+          765.25,
+          1539.9
+        ],
+        "bloodjango": [
+          266.25,
+          863.5
+        ]
+      },
+      "warm_low_report": {
+        "django": [
+          2292.95,
+          3990.3
+        ],
+        "bloodjango": [
+          1041.65,
+          1589.5
+        ]
+      },
+      "fresh_get": {
+        "django": [
+          2938.2,
+          4941.1
+        ],
+        "bloodjango": [
+          2206.65,
+          3659.7
+        ]
+      }
+    },
+    {
+      "rows": 10000,
+      "django": "6.1.4",
+      "bloodjango": "0.2.0",
+      "python": "3.14.6",
+      "sqlite": "3.50.4",
+      "os": "Windows",
+      "metric": "median and p95 in microseconds",
+      "warm_get": {
+        "django": [
+          462.3,
+          1054.7
+        ],
+        "bloodjango": [
+          46.85,
+          90.1
+        ]
+      },
+      "warm_page_50": {
+        "django": [
+          618.6,
+          1486.3
+        ],
+        "bloodjango": [
+          253.8,
+          745.4
+        ]
+      },
+      "warm_low_report": {
+        "django": [
+          2293.25,
+          3213.5
+        ],
+        "bloodjango": [
+          1020.85,
+          1437.2
+        ]
+      },
+      "fresh_get": {
+        "django": [
+          2941.1,
+          4930.1
+        ],
+        "bloodjango": [
+          2280.55,
+          3618.7
+        ]
+      }
+    },
+    {
+      "rows": 10000,
+      "django": "6.1.4",
+      "bloodjango": "0.2.0",
+      "python": "3.14.6",
+      "sqlite": "3.50.4",
+      "os": "Windows",
+      "metric": "median and p95 in microseconds",
+      "warm_get": {
+        "django": [
+          476.65,
+          1135.9
+        ],
+        "bloodjango": [
+          45.5,
+          107.5
+        ]
+      },
+      "warm_page_50": {
+        "django": [
+          832.85,
+          1559.3
+        ],
+        "bloodjango": [
+          333.9,
+          832.6
+        ]
+      },
+      "warm_low_report": {
+        "django": [
+          2278.5,
+          4024.0
+        ],
+        "bloodjango": [
+          1069.2,
+          2070.8
+        ]
+      },
+      "fresh_get": {
+        "django": [
+          2750.0,
+          4655.6
+        ],
+        "bloodjango": [
+          2122.6,
+          3460.5
+        ]
+      }
+    }
+  ]
+}
