@@ -140,7 +140,7 @@ def main():
     elif a.cmd == "new":
         dest = Path(a.project).resolve()
         dest.mkdir()
-        for name in ["bloodjango", "core", "inventory", "tests", "docs"]:
+        for name in ["bloodjango", "core", "inventory", "tests", "docs", "deploy", "mobile"]:
             shutil.copytree(
                 ROOT / name,
                 dest / name,
@@ -151,6 +151,7 @@ def main():
         for name in [
             "manage.py",
             "requirements.txt",
+            "Dockerfile", "compose.yaml", ".dockerignore", ".gitattributes",
             ".gitignore",
             "LICENSE",
             "README.md",
@@ -161,7 +162,7 @@ def main():
     elif a.cmd == "startapp":
         import re
 
-        check(re.fullmatch("[a-z][a-z0-9_]{0,39}", a.name))
+        check(a.name not in {"schema","studio","audit","control","screen","security"} and re.fullmatch("[a-z][a-z0-9_]{0,39}", a.name))
         links = []
         if a.belongs_to:
             from bloodjango.db import schema

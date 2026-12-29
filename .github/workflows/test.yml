@@ -44,12 +44,12 @@ jobs:
           python -m pip install uvicorn
           python tests/load.py --clients 8 --requests 160 --cached
       - name: Compare isolated PostgreSQL workloads
-        if: github.ref == 'refs/heads/release/0.3.0' && !startsWith(github.event.head_commit.message, 'Docs:')
+        if: github.ref == 'refs/heads/release/0.3.0' && !startsWith(github.event.head_commit.message, 'Docs:') && !startsWith(github.event.head_commit.message, 'Windows:')
         run: |
           python tests/load.py --postgres --clients 128 --requests 3072 --reverse
           python tests/load.py --postgres --clients 128 --requests 3072 --cached
       - name: Check the live local provider against a synthetic workspace
-        if: github.ref == 'refs/heads/release/0.3.0' && !startsWith(github.event.head_commit.message, 'Docs:')
+        if: github.ref == 'refs/heads/release/0.3.0' && !startsWith(github.event.head_commit.message, 'Docs:') && !startsWith(github.event.head_commit.message, 'Windows:')
         run: |
           docker run --rm -d --name bjinference -p 127.0.0.1:11434:11434 ollama/ollama:0.12.11
           trap 'docker stop bjinference' EXIT
@@ -79,7 +79,7 @@ jobs:
           path: dist/Bloodjango-0.3.0-test.apk
           if-no-files-found: error
       - name: Launch Android emulator
-        if: github.ref == 'refs/heads/release/0.3.0' && !startsWith(github.event.head_commit.message, 'Docs:')
+        if: github.ref == 'refs/heads/release/0.3.0' && !startsWith(github.event.head_commit.message, 'Docs:') && !startsWith(github.event.head_commit.message, 'Windows:')
         run: bash tests/mobile-android.sh
   ios:
     runs-on: macos-15
@@ -102,7 +102,7 @@ jobs:
           path: dist/Bloodjango-Simulator.zip
           if-no-files-found: error
       - name: Install and launch on an iPhone simulator
-        if: github.ref == 'refs/heads/release/0.3.0' && !startsWith(github.event.head_commit.message, 'Docs:')
+        if: github.ref == 'refs/heads/release/0.3.0' && !startsWith(github.event.head_commit.message, 'Docs:') && !startsWith(github.event.head_commit.message, 'Windows:')
         run: bash tests/mobile-ios.sh
   deployment:
     runs-on: ubuntu-24.04
@@ -112,3 +112,44 @@ jobs:
         with:
           persist-credentials: false
       - run: bash tests/compose.sh
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - name: Prepare Windows compiler and ephemeral database tools
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'blood.zip'
+          Invoke-WebRequest 'https://github.com/anomalyco/blood/releases/download/v0.0.26/blood-0.0.26-windows-x86_64.zip' -OutFile $zip
+          if ((Get-FileHash $zip).Hash -ne '99ce754484151e748bb0a02d67c5e2889c25ba56f1b1a805a28bc4d96d3f3cbb') { throw 'Compiler checksum mismatch' }
+          $dest = Join-Path $env:RUNNER_TEMP 'bloodwin'
+          Expand-Archive -Path $zip -DestinationPath $dest
+          (Get-ChildItem $dest -Filter blood.exe -Recurse | Select-Object -First 1).DirectoryName >> $env:GITHUB_PATH
+          'C:\Program Files\LLVM\bin' >> $env:GITHUB_PATH
+          $pg = Get-ChildItem 'C:\Program Files\PostgreSQL' -Filter pg_ctl.exe -Recurse | Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$pg) { throw 'PostgreSQL toolchain unavailable' }
+          $pg.DirectoryName >> $env:GITHUB_PATH
+      - run: python -m pip install -r requirements.txt Django==6.1.4 uvicorn
+      - run: python manage.py build
+      - run: python manage.py test
+      - run: python tests/production.py
+      - name: Windows loopback load
+        if: github.ref == 'refs/heads/release/0.3.0'
+        run: |
+          pg_ctl --version
+          python tests/load.py --local-postgres --clients 128 --requests 3072 --reverse
+      - uses: actions/upload-artifact@v6
+        with:
+          name: windows-core
+          path: |
+            bj-core.exe
+            bj-core.version
+          if-no-files-found: error

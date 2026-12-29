@@ -124,7 +124,9 @@ def main():
     p.add_argument("--child",type=int,help=argparse.SUPPRESS)
     p.add_argument("--clients",type=int,choices=(8,32,64,128),default=64)
     p.add_argument("--requests",type=int,default=2048)
-    p.add_argument("--postgres",action="store_true")
+    backend=p.add_mutually_exclusive_group()
+    backend.add_argument("--postgres",action="store_true")
+    backend.add_argument("--local-postgres",action="store_true",help="launch a disposable server with initdb and pg_ctl")
     p.add_argument("--cached",action="store_true")
     p.add_argument("--reverse",action="store_true")
     args=p.parse_args()
@@ -139,8 +141,24 @@ def main():
         shutil.copytree(ROOT/"inventory",Path(tmp)/"inventory")
         os.environ.update(BJ_PROJECT=tmp,BJ_APP="inventory",BJ_LOAD_CHILD="1",BJ_MASTER_KEY=Fernet.generate_key().decode(),BJ_CACHE_SECONDS="60" if args.cached else "0")
         container=None
+        database_dir=None
         try:
-            if args.postgres:
+            if args.local_postgres:
+                with socket.socket() as sock:
+                    sock.bind(("127.0.0.1",0))
+                    port=sock.getsockname()[1]
+                password=secrets.token_hex(24)
+                tmpdir=Path(tmp)
+                pw=tmpdir/"password"
+                pw.write_text(password,encoding="ascii")
+                directory=str(tmpdir/"pgdata")
+                subprocess.run(["initdb","-D",directory,"-U","postgres","--auth=scram-sha-256","--encoding=UTF8","--locale=C","--pwfile="+str(pw)],check=True,stdout=subprocess.DEVNULL)
+                pw.unlink()
+                options=f"-h 127.0.0.1 -p {port}" + ("" if os.name=="nt" else " -c unix_socket_directories=")
+                subprocess.run(["pg_ctl","-D",directory,"-l",str(tmpdir/"pg.log"),"-o",options,"-w","start"],check=True,stdout=subprocess.DEVNULL)
+                database_dir=directory
+                os.environ["BJ_POSTGRES_DSN"]=f"dbname=postgres user=postgres password={password} host=127.0.0.1 port={port}"
+            elif args.postgres:
                 password=secrets.token_hex(22)
                 docker_env={**os.environ,"POSTGRES_PASSWORD":password}
                 name="bj-load-"+secrets.token_hex(8)
@@ -163,10 +181,13 @@ def main():
             print(json.dumps(out),flush=True)
             if any(out[key+"_http"]["errors"] for key in order):raise SystemExit(1)
         finally:
-            if container:
+            if container or database_dir:
                 if "bloodjango.db" in sys.modules:
                     from bloodjango import db
                     if db.pool.cache_info().currsize:db.pool().close()
+            if database_dir:
+                subprocess.run(["pg_ctl","-D",database_dir,"-m","fast","-w","stop"],check=True,stdout=subprocess.DEVNULL)
+            if container:
                 subprocess.run(["docker","stop","-t","3",container],check=True,stdout=subprocess.DEVNULL)
 
 if __name__=="__main__":main()
