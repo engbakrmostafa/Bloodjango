@@ -4,7 +4,7 @@ cd "$(dirname "$0")/../.."
 app=dist/Bloodjango.app
 mkdir -p "$app/Contents/"{MacOS,Resources} dist/Bloodjango.iconset
 for cpu in arm64 x86_64; do
-  xcrun swiftc -swift-version 5 -O -sdk "$(xcrun --sdk macosx --show-sdk-path)" -target "$cpu-apple-macos13.0" desktop/macos/main.swift -o "dist/Bloodjango-$cpu"
+  xcrun swiftc -parse-as-library -swift-version 5 -O -sdk "$(xcrun --sdk macosx --show-sdk-path)" -target "$cpu-apple-macos13.0" desktop/macos/main.swift -o "dist/Bloodjango-$cpu"
 done
 exe="$app/Contents/MacOS/Bloodjango"
 lipo -create dist/Bloodjango-arm64 dist/Bloodjango-x86_64 -output "$exe"

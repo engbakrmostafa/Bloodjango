@@ -12,12 +12,6 @@ func valid(_ text: String) -> Bool {
           let url = URL(string: text), url.host != nil else { return false }
     return (1...65535).contains(url.port ?? 443)
 }
-if CommandLine.arguments.contains("--check") {
-    let bad = ["file:///tmp/a", "http://example.org", "http://127.0.0.1:8878", "https://a.org/b",
-               "https://bad@good.org", "https://example.org:65536", "https://a.org?key=x"]
-    exit(valid(local) && valid("https://test.example.org:8443") && !bad.contains(where: valid) ? 0 : 1)
-}
-
 @MainActor final class Workspace: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate {
     private var window: NSWindow!
     private var address = NSTextField()
@@ -174,8 +168,17 @@ if CommandLine.arguments.contains("--check") {
     }
 }
 
-let app = NSApplication.shared
-let delegate = Workspace()
-app.setActivationPolicy(.regular)
-app.delegate = delegate
-app.run()
+@main struct DesktopApp {
+    @MainActor static func main() {
+        if CommandLine.arguments.contains("--check") {
+            let bad = ["file:///tmp/a", "http://example.org", "http://127.0.0.1:8878", "https://a.org/b",
+                       "https://bad@good.org", "https://example.org:65536", "https://a.org?key=x"]
+            exit(valid(local) && valid("https://test.example.org:8443") && !bad.contains(where: valid) ? 0 : 1)
+        }
+        let app = NSApplication.shared
+        let delegate = Workspace()
+        app.setActivationPolicy(.regular)
+        app.delegate = delegate
+        withExtendedLifetime(delegate) { app.run() }
+    }
+}
