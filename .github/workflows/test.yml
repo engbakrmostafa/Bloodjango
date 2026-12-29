@@ -7,10 +7,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: Install the pinned Linux toolchain
@@ -43,22 +43,58 @@ jobs:
         run: |
           python -m pip install uvicorn
           python tests/load.py --clients 8 --requests 160 --cached
+      - name: Compare isolated PostgreSQL workloads
+        if: github.ref == 'refs/heads/release/0.3.0'
+        run: |
+          python tests/load.py --postgres --clients 128 --requests 3072 --reverse
+          python tests/load.py --postgres --clients 128 --requests 3072 --cached
   android:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
       - name: Install Android SDK components
-        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+        run: |
+          if [ ! -f "$ANDROID_HOME/platforms/android-36/android.jar" ] || [ ! -x "$ANDROID_HOME/build-tools/36.0.0/d8" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
+          fi
       - run: bash mobile/android/build.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: android-development
           path: dist/Bloodjango-0.3.0-test.apk
           if-no-files-found: error
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Build a simulator app
+        working-directory: mobile/ios
+        run: |
+          mkdir -p ../../dist/Bloodjango.app
+          xcrun --sdk iphonesimulator swiftc -parse-as-library -swift-version 5 -target "$(uname -m)-apple-ios16.0-simulator" -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" Bloodjango.swift -o ../../dist/Bloodjango.app/Bloodjango
+          cp Simulator.plist ../../dist/Bloodjango.app/Info.plist
+          codesign --sign - --force ../../dist/Bloodjango.app
+          ditto -c -k --keepParent ../../dist/Bloodjango.app ../../dist/Bloodjango-Simulator.zip
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ios-simulator
+          path: dist/Bloodjango-Simulator.zip
+          if-no-files-found: error
+  deployment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: bash tests/compose.sh
