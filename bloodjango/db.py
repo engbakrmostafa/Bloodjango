@@ -19,7 +19,7 @@ APP = os.getenv("BJ_APP", "inventory")
 if not re.fullmatch("[a-z][a-z_0-9]{0,39}", APP):
     raise ValueError("Invalid BJ_APP")
 APPDIR = PROJECT / APP
-PG = os.getenv("BJ_POSTGRES_DSN")
+PG = Path(os.environ["BJ_POSTGRES_DSN_FILE"]).read_text().strip() if os.getenv("BJ_POSTGRES_DSN_FILE") else os.getenv("BJ_POSTGRES_DSN")
 DIALECT = "postgres" if PG else "sqlite"
 
 
@@ -116,7 +116,7 @@ class Session:
         self.db = db
 
     def execute(self, query, args=()):
-        return self.db.execute(query.replace("?", "%s") if PG else query, args)
+        return self.db.execute(query.replace("%","%%").replace("?", "%s") if PG else query, args)
 
     def one(self, *args):
         row = self.execute(*args).fetchone()
@@ -126,13 +126,20 @@ class Session:
         return [dict(row) for row in self.execute(*args)]
 
 
+@lru_cache(maxsize=1)
+def pool():
+    import atexit
+    from psycopg_pool import ConnectionPool
+    from psycopg.rows import dict_row
+    clients=ConnectionPool(PG,min_size=1,max_size=12,timeout=8,open=True,kwargs= {"row_factory":dict_row,"connect_timeout":4})
+    atexit.register(clients.close)
+    return clients
+
 @contextmanager
 def connect(write=False):
     if PG:
         import psycopg
-        from psycopg.rows import dict_row
-
-        db = psycopg.connect(PG, row_factory=dict_row, connect_timeout=4)
+        db=pool().getconn()
         errors = (psycopg.IntegrityError,)
     else:
         db = sqlite3.connect(STATE / "local.sqlite3", timeout=8)
@@ -155,7 +162,8 @@ def connect(write=False):
         db.rollback()
         raise
     finally:
-        db.close()
+        if PG: pool().putconn(db)
+        else: db.close()
 
 
 def history():
@@ -213,6 +221,8 @@ def migrate():
             "CREATE INDEX IF NOT EXISTS bj_audit_recent ON bj_audit(app,stamp DESC)",
         ):
             c.execute(sql)
+        from .runtime import tables
+        tables(c)
         done = c.all(
             "SELECT * FROM bj_migrations WHERE app=? ORDER BY sequence_id", (APP,)
         )
@@ -250,6 +260,11 @@ def migrate():
             == APP,
             "model name in use",
         )
+        extra=c.all("SELECT definition FROM bj_designs WHERE app=? ORDER BY field",(APP,))
+        if extra:
+            old=dict(old,fields=old["fields"]+[json.loads(f["definition"]) for f in extra])
+            plan("schema","admin",old)
+            c.execute("UPDATE bj_models SET definition=? WHERE app=?",(packed(old),APP))
         if index := plan("index", "admin", old):
             c.execute(index)
 
@@ -262,4 +277,6 @@ def ready():
             (APP,),
         )
         check(row and row["digest"] == fingerprint(packed(m)), "run migrate")
+        m=json.loads(c.one("SELECT definition FROM bj_models WHERE app=?",(APP,))["definition"])
+        plan("schema","admin",m)
     return m

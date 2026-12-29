@@ -1,6 +1,8 @@
 """Run only against a disposable database. Creates and removes one random schema."""
 
 import os
+for _key in ("BJ_ENV","BJ_MASTER_KEY","BJ_MASTER_KEY_FILE","BJ_POSTGRES_DSN_FILE","BJ_REDIS","BJ_REDIS_FILE","BJ_ORIGIN"):
+    os.environ.pop(_key,None)
 import secrets
 import sys
 from pathlib import Path
@@ -10,6 +12,8 @@ import psycopg
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
 
+from cryptography.fernet import Fernet
+os.environ["BJ_MASTER_KEY"]=Fernet.generate_key().decode()
 dsn = os.environ["BJ_TEST_POSTGRES"]
 name = "bj_test_" + secrets.token_hex(8)
 with psycopg.connect(dsn, autocommit=True) as con:

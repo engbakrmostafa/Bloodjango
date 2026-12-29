@@ -3,6 +3,8 @@
 import concurrent.futures
 import json
 import os
+for _key in ("BJ_ENV","BJ_MASTER_KEY","BJ_MASTER_KEY_FILE","BJ_POSTGRES_DSN_FILE","BJ_REDIS","BJ_REDIS_FILE","BJ_ORIGIN"):
+    os.environ.pop(_key,None)
 import secrets
 import shutil
 import subprocess

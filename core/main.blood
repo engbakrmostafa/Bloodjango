@@ -32,7 +32,7 @@ fn identifier(s: str) -> bool {
 fn allowed(role: str, op: str) -> bool {
     if role == "admin" { return true }
     if role != "editor" && role != "viewer" { return false }
-    if op == "get" || op == "list" || op == "schema" || op == "query" || op == "summary" || op == "summary_exact" || op == "many" { return true }
+    if op == "get" || op == "list" || op == "schema" || op == "query" || op == "summary" || op == "summary_exact" || op == "many" || op == "relation" { return true }
     role == "editor" && (op == "create" || op == "edit" || op == "adjust")
 }
 
@@ -168,6 +168,7 @@ fn plan(r: Request) -> Plan {
     }
     let names = std.text.join(cols, ",")
     let select = "SELECT id,revision,${names} FROM ${table}"
+    if r.op == "relation" { return ok(select) }
     if r.op == "many" {
         if r.values.is_empty() || r.values.len() > 500 { return invalid("key count") }
         let marks: Vec<str> = []
@@ -281,4 +282,10 @@ test "reference requires positive identifiers and restricts deletion" {
     let f = Field { name: "owner_id", kind: "reference", target: "account", limit: 50000, unique: false }
     assert !valid(f,"0") && valid(f,"123")
     assert column(f).contains("REFERENCES record_account(id) ON DELETE RESTRICT")
+}
+
+test "a read projection never grants writes" {
+    assert allowed("viewer","relation")
+    assert !allowed("viewer","add")
+    assert !allowed("editor","init")
 }

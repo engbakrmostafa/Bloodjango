@@ -15,7 +15,7 @@ def mcp(req, service):
         return {
             "protocolVersion": "2025-06-18",
             "capabilities": {"tools": {}},
-            "serverInfo": {"name": "bloodjango", "version": "0.2.0"},
+            "serverInfo": {"name": "bloodjango", "version": "0.3.0"},
         }
     if method == "ping":
         return {}

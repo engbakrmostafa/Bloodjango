@@ -112,6 +112,8 @@ def main():
         "benchmark",
     ]:
         cmd.add_parser(c)
+    cmd.add_parser("worker").add_argument("--once",action="store_true")
+    cmd.add_parser("check-deploy")
     cmd.add_parser("new").add_argument("project")
     scaffold = cmd.add_parser("startapp")
     scaffold.add_argument("name")
@@ -127,6 +129,14 @@ def main():
     a = p.parse_args()
     if a.cmd == "build":
         build()
+    elif a.cmd=="worker":
+        from bloodjango.jobs import worker
+        ready()
+        worker(a.once)
+    elif a.cmd=="check-deploy":
+        from bloodjango.runtime import validate
+        validate()
+        print("Production configuration checks passed")
     elif a.cmd == "new":
         dest = Path(a.project).resolve()
         dest.mkdir()
@@ -235,6 +245,9 @@ def main():
             enroll("admin", "admin")
             if os.name == "nt":
                 subprocess.run(["cmd.exe", "/c", "cls"])
+        import threading
+        from bloodjango.jobs import worker
+        threading.Thread(target=worker,daemon=True).start()
         start(8877, open_browser=True)
     elif a.cmd == "runserver":
         from bloodjango.web import start

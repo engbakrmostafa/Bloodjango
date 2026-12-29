@@ -1,6 +1,8 @@
 """Single-process loopback browser adapter for the same resources as stdio."""
 
 import asyncio
+import os
+from . import runtime,assistant,studio,jobs,cache
 import sys
 import logging
 import secrets
@@ -19,7 +21,7 @@ TEMPLATES = Environment(
     autoescape=select_autoescape(),
 )
 policy = {
-    "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'; connect-src 'self' ws://127.0.0.1:*",
+    "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'; img-src 'self' data: https:; media-src 'self' https:; connect-src 'self' ws://127.0.0.1:*",
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
@@ -33,9 +35,15 @@ def make_app(port):
     resource = Resources(ready())
     host = "127.0.0.1:" + str(port)
     origin = "http://" + host
+    secure=runtime.deployed()
+    if secure:
+        runtime.validate()
+        origin=runtime.origin()
+        host=origin.split("://")[1]
     active = {}
+    ai_slots=asyncio.Semaphore(2)
     attempts = deque()
-    limit = asyncio.Semaphore(4)
+    limit = asyncio.Semaphore(16)
 
     async def run(fn, *args):
         async with limit:
@@ -70,6 +78,9 @@ def make_app(port):
             response = web.json_response({"error": "operation failed"}, status=500)
         if not response.prepared:
             response.headers.update(policy)
+            if secure:
+                response.headers["Strict-Transport-Security"]="max-age=31536000"
+                response.headers["Content-Security-Policy"]=policy["Content-Security-Policy"].replace("ws://127.0.0.1:*","wss://"+host)
         return response
 
     app = web.Application(middlewares=[guard], client_max_size=131072)
@@ -103,7 +114,7 @@ def make_app(port):
     async def asset(req):
         name = req.match_info["file"]
         check(
-            name in ("app.js", "site.css", "manifest.webmanifest", "mark.svg"),
+            name in ("console.js","console.css","icon-192.png","icon-512.png","app.js", "site.css", "manifest.webmanifest", "mark.svg"),
             "missing",
             404,
         )
@@ -117,15 +128,11 @@ def make_app(port):
         check(len(attempts) < 20, "try again later", 429)
         attempts.append(now)
         payload = await data(req)
-        token = await run(
-            auth.login,
-            payload.get("username"),
-            payload.get("password"),
-            payload.get("code"),
-        )
+        token=await run(auth.browser_login,payload)
+        if isinstance(token,dict):return web.json_response(token)
         res = web.json_response({"ok": True})
         res.set_cookie(
-            "bj", token, httponly=True, samesite="Strict", max_age=3600, path="/"
+            "bj", token, secure=secure, httponly=True, samesite="Strict", max_age=3600, path="/"
         )
         return res
 
@@ -173,6 +180,10 @@ def make_app(port):
                 active.pop(ws, None)
                 await ws.close()
 
+    @routes.get("/sw.js")
+    async def sw(req):
+        return web.FileResponse(ROOT/"bloodjango/static/sw.js")
+
     @routes.get("/healthz")
     async def health(req):
         await run(ready)
@@ -180,13 +191,41 @@ def make_app(port):
 
     @routes.route("*", "/api/{path:.*}")
     async def api(req):
+        nonlocal resource
         user = await run(auth.identity, req.cookies.get("bj", ""))
         parts = req.match_info["path"].split("/")
         method = req.method
         body = await data(req) if method in ("POST", "PUT", "DELETE") else {}
+        if parts==["security","recovery"] and method=="POST":
+            return web.json_response(await run(auth.rotate_recovery,user,body.get("code")))
+        if parts==["screen"] and method=="GET":
+            schema=await run(resource.act,user,"schema",{})
+            return web.json_response({"format":"bloodjango.screen/1","screen":schema,"items":await run(resource.act,user,"query",{"limit":50})})
+        if parts[:1]==["control"] and len(parts)==2:
+            check(user["role"]=="admin","admin only",403)
+            op=parts[1]
+            if op=="status" and method=="GET":
+                return web.json_response({"ai":await run(assistant.public),"jobs":await run(jobs.inspect,user),"cache":cache.stats})
+            check(method=="POST","POST required",405)
+            if op=="settings":result=await run(assistant.save,user,body)
+            elif op in ("models","chat"):
+                check(not ai_slots.locked(),"assistant busy",429)
+                async with ai_slots:result=await assistant.assist(resource,user,op,body)
+            elif op=="preview":result=await run(studio.preview_model,resource.m,body)
+            elif op=="add":
+                result=await run(studio.add_field,resource,user,body)
+                resource=Resources(await run(ready))
+                await invalidate()
+            elif op in ("export","import"):result=await run(studio.transfer,resource,user,op,body)
+            elif op=="job":result=await run(jobs.enqueue,user,body.get("kind"),body.get("params",{}))
+            elif op=="result":result=await run(jobs.inspect,user,body.get("id"))
+            else:check(False,"unknown operation",404)
+            return web.json_response(result)
         if parts == ["openapi.json"] and method == "GET":
             return web.json_response(describe(resource.m))
-        if parts in (["schema"], ["audit"]) and method == "GET":
+        if parts==[resource.m["model"],"objects"] and method=="POST":
+            action="objects"
+        elif parts in (["schema"], ["audit"]) and method == "GET":
             action = parts[0]
         elif (
             len(parts) == 2
@@ -256,7 +295,7 @@ def make_app(port):
 def start(port, open_browser=False):
     def announce(message):
         print(message)
-        if open_browser:
+        if open_browser and not runtime.deployed():
             import webbrowser
 
             webbrowser.open(f"http://127.0.0.1:{port}/")
@@ -267,7 +306,7 @@ def start(port, open_browser=False):
     web.run_app(
         make_app(port),
         loop=loop,
-        host="127.0.0.1",
+        host="0.0.0.0" if runtime.deployed() and os.getenv("BJ_CONTAINER")=="1" else "127.0.0.1",
         port=port,
         access_log=None,
         print=announce,

@@ -5,6 +5,8 @@ import re
 import sqlite3
 import time
 import uuid
+from . import cache, studio, jobs
+from .runtime import bump
 from contextlib import contextmanager
 
 from .db import APP, PG, fingerprint, Problem, check, connect, packed, plan
@@ -52,6 +54,7 @@ def get_layout(db, model, draft=False):
     }
     content = json.loads(row["content"]) if row else base
     content.setdefault("labels", {})
+    studio.extensions(content,model)
     return {
         "version": row["version"] if row else 0,
         "layout": content,
@@ -62,7 +65,7 @@ def get_layout(db, model, draft=False):
 def check_layout(layout, m):
     check(
         isinstance(layout, dict)
-        and set(layout) - {"labels"}
+        and set(layout) - {"labels",*studio.DEFAULTS}
         == {"title", "title_ar", "accent", "compact", "metrics", "journal", "columns"}
     )
     for k in ["title", "title_ar"]:
@@ -100,7 +103,7 @@ def check_layout(layout, m):
             ),
             "invalid bilingual labels",
         )
-    return layout
+    return studio.extensions(layout,m)
 
 
 class Snapshot:
@@ -116,6 +119,11 @@ class Snapshot:
         row = self.db.one(self._get, [number(pk)])
         check(row, "missing record", 404)
         return row
+
+    @property
+    def objects(self):
+        from .orm import Query
+        return Query(self)
 
     def latest(self, limit=100, offset=0):
         return self.db.all(
@@ -241,6 +249,7 @@ class Resources:
                         int(time.time()),
                     ),
                 )
+                if action=="publish": bump(db)
                 audit(db, user, "studio." + action, detail={"version": version})
             return dict(
                 get_layout(db, self.m, True),
@@ -307,6 +316,7 @@ class Resources:
                 )
                 return dict(json.loads(old["receipt"]), replayed=True)
             changes = []
+            layout=get_layout(db,self.m)["layout"]
             for line in lines:
                 pk, rev, delta = line["id"], line["revision"], line["delta"]
                 before = db.one(get, (pk,))
@@ -321,6 +331,7 @@ class Resources:
                     f"stock outside allowed range for row {pk}",
                     409,
                 )
+                studio.enforce(layout,{**before,self.stock:qty})
                 if commit:
                     after = db.one(update, (delta, pk, rev, delta))
                     check(after, "stock changed during confirmation", 409)
@@ -347,6 +358,7 @@ class Resources:
                 replayed=False,
             )
             if commit:
+                bump(db)
                 db.execute(
                     "INSERT INTO bj_batches VALUES(?,?,?,?,?)",
                     (*scope, digest, packed(result)),
@@ -356,6 +368,21 @@ class Resources:
     def act(self, user, op, d):
         check(type(d) is dict)
         role = user["role"]
+        if op=="jobs.enqueue":return jobs.enqueue(user,d.get("kind"),d.get("params",{}))
+        if op=="jobs.status":return jobs.inspect(user,d.get("id"))
+        if op=="objects":
+            with self.snapshot(user) as read:
+                where=d.get("where",{})
+                check(isinstance(where,dict) and "self" not in where)
+                qs=read.objects.filter(**where)
+                if "sum" in d:return qs.aggregate(d["sum"],d.get("group"))
+                if "after" in d:qs=qs.after(d["after"])
+                for key in ("order","fields","related"):
+                    check(type(d.get(key,[])) is list and all(type(k) is str for k in d.get(key,[])))
+                if d.get("order"):
+                    check("after" not in d,"keyset requires id order")
+                    qs=qs.order_by(*d["order"])
+                return qs.values(*d.get("fields",[])).select_related(*d.get("related",[])).all(d.get("limit",100))
         if op == "lookup":
             check(d.keys() <= {"field", "q", "offset", "limit"})
             with self.snapshot(user) as read:
@@ -364,9 +391,11 @@ class Resources:
                 return lookup.query(**{k: v for k, v in d.items() if k != "field"})
         if op == "query":
             with self.snapshot(user) as read:
-                return read.query(**d)
+                return cache.cached(read.db,user,self.m,d,lambda:read.query(**d))
         if op in ("batch.preview", "batch.apply"):
             return self.batch(user, op, d)
+        if op in ("studio.export","studio.import"):
+            return studio.transfer(self,user,op[7:],d)
         if op.startswith("studio."):
             return self.studio(user, op[7:], d)
         if op == "schema":
@@ -442,6 +471,8 @@ class Resources:
                     check(before[self.stock] == 0, "empty stock before deleting", 409)
             result = db.one(sql, args)
             check(result, "insufficient stock or stale revision", 409)
+            if op!="delete": studio.enforce(get_layout(db,self.m)["layout"],result)
+            bump(db)
             audit(
                 db,
                 user,
@@ -582,7 +613,7 @@ def describe(m):
         )
     return {
         "openapi": "3.1.0",
-        "info": {"title": m["model"], "version": "0.2.0"},
+        "info": {"title": m["model"], "version": "0.3.0"},
         "paths": paths,
         "components": {
             "securitySchemes": {
