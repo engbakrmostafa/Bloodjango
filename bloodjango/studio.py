@@ -1,5 +1,5 @@
 """Declarative layouts, guarded rules, portable drafts and additive field changes."""
-import json,operator,re
+import operator,re
 from urllib.parse import urlsplit
 from .db import APP,check,connect,packed,plan,fingerprint
 from .runtime import bump

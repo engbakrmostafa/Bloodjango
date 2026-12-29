@@ -1,0 +1,6 @@
+{$BJ_HOST} {
+    request_body {
+        max_size 132KB
+    }
+    reverse_proxy web:8877
+}

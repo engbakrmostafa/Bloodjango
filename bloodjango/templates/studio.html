@@ -1,0 +1,40 @@
+<div id="worktools">
+<details open class="assistantBox">
+<summary data-t="coach"></summary>
+<div class="chatLog" id="chatLog" role="log"><p data-t="intro"></p></div>
+<form id="ask">
+<textarea id="prompt" maxlength="3000" rows="3" required placeholder="Change the accent to blue"></textarea>
+<label id="consentBox" class="inline" hidden><input type="checkbox" id="consent"><span data-t="consent"></span></label>
+<button class="primary" id="send" data-t="suggest"></button>
+</form>
+<div id="proposal" hidden><pre id="patch"></pre><button type="button" id="accept" data-t="review"></button></div>
+<details><summary data-t="provider"></summary>
+<form id="settings">
+<select id="provider" aria-label="Provider"><option value="ollama">Ollama</option><option value="openai">OpenAI</option></select>
+<label id="secretBox" hidden>OpenAI API key<input type="password" id="secret" autocomplete="off" maxlength="512"></label>
+<label><span data-t="model"></span><input id="model" list="models" autocomplete="off" maxlength="128" placeholder="Model ID"><datalist id="models"></datalist></label>
+<p id="keyState"></p>
+<button data-t="save"></button><button type="button" id="discover" data-t="discover"></button>
+<button type="button" id="forget" data-t="forget" class="danger"></button>
+</form></details>
+</details>
+<details><summary data-t="logic"></summary>
+<p data-t="reject"></p>
+<div id="rules"></div>
+<form id="rule">
+<select id="ruleField" aria-label="Field"></select>
+<select id="op" aria-label="Condition"><option value="lt">&lt;</option><option value="lte">≤</option><option value="eq">=</option><option value="gte">≥</option><option value="gt">&gt;</option></select>
+<input type="number" min="0" step="1" required id="threshold" aria-label="Limit">
+<input maxlength="160" id="message" required placeholder="Reason / السبب">
+<button data-t="addRule"></button></form></details>
+<details id="databaseTools"><summary data-t="database"></summary>
+<p data-t="permanent"></p>
+<form id="column"><input id="field" pattern="[a-z][a-z0-9_]{0,39}" required placeholder="supplier_cost"><select id="kind" aria-label="Type"><option>integer</option><option>money</option></select><button data-t="inspect"></button></form>
+<form id="applyColumn" hidden><pre id="statement"></pre><label><span data-t="verify"></span><input id="verify" required autocomplete="off"></label><button class="danger" data-t="commit"></button></form>
+</details>
+<details><summary data-t="automation"></summary><div class="stack">
+<button id="report" data-t="runReport"></button><button id="jobs" data-t="reload"></button><div id="queue"></div>
+<pre id="result" hidden></pre></div></details>
+<details><summary data-t="transfer"></summary><div class="stack"><p data-t="onlyLayout"></p>
+<button id="export" data-t="export"></button><label><span data-t="import"></span><input id="import" type="file" accept=".json,application/json"></label></div></details>
+</div>

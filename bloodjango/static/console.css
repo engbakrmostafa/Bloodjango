@@ -1,0 +1,27 @@
+.stack,#setup,#worktools details[open],#queue {display:grid;gap:12px;min-width:0}
+form,.workbench aside,.workbench #design,.workbench details,.workbench details>*{min-width:0}
+#worktools{border-top:1px solid var(--rule);margin:14px 0}
+#worktools details{padding:13px 0;border-bottom:1px solid var(--rule)}
+#worktools form{margin-top:0}
+#worktools details details{border:0;padding-bottom:0}
+#worktools summary{line-height:1.45;overflow-wrap:anywhere}
+#worktools button,#design button,#queue button{overflow-wrap:anywhere}
+#worktools p{font-size:13px}
+.chatLog {max-height:235px;overflow:auto;display:grid;gap:8px}
+.chatLog p{background:var(--light);border-radius:12px 12px 12px 2px;padding:12px;color:var(--ink);overflow-wrap:anywhere;white-space:pre-wrap}
+.chatLog .mine{background:var(--accent);color:white;margin-inline-start:15px}
+textarea{font:inherit;color:inherit;border:1px solid #c8d5d1;border-radius:12px;padding:12px;min-width:0;width:100%;resize:vertical}
+#hero{margin-top:18px;overflow:hidden;border-radius:14px;background:var(--light)}
+#hero img,#hero video{width:100%;max-height:340px;display:block;object-fit:contain}
+#hero p{font-size:17px;padding:16px;color:var(--ink);overflow-wrap:anywhere}
+#setup{background:var(--light);border-radius:12px;padding:12px}
+#setup img{display:block;margin:auto;max-width:100%;height:auto;image-rendering:pixelated}
+#backup,#newKey,pre{display:block;font:14px/1.6 ui-monospace,monospace;background:#102e29;color:#e1ffd1;border-radius:10px;overflow-wrap:anywhere;white-space:pre-wrap;padding:12px;max-height:270px;overflow:auto}
+#backup,#newKey{font-size:16px;user-select:all}
+.ruleItem{display:grid;gap:6px;border:1px solid var(--rule);border-radius:12px;padding:10px;margin-top:10px;overflow-wrap:anywhere}
+#lost input{margin-top:8px}
+#rotate{font-size:12px}
+footer{flex-wrap:wrap;gap:10px}
+#keyDialog{margin:auto}
+@media(min-width:871px){.workbench{grid-template-columns:330px minmax(0,1fr)}.workbench aside{position:sticky;top:12px;max-height:calc(100vh - 30px);overflow:auto;scrollbar-width:thin}.workbench .stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:650px){.workbench{padding:0 10px}.entry{margin:10px auto}.entry .panel{padding:20px}#qr{width:198px}#keyForm{min-width:0}.filters{min-width:0}button{touch-action:manipulation}main{padding-bottom:env(safe-area-inset-bottom)}}

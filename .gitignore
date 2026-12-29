@@ -24,3 +24,13 @@ node_modules/
 
 !docs/inventory.png
 !docs/arabic.png
+*.apk
+*.jks
+*.keystore
+*.p12
+*.mobileprovision
+*.ipa
+*.hap
+.gradle/
+local.properties
+!bloodjango/static/icon-*.png

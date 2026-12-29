@@ -5,7 +5,7 @@
 <title>Bloodjango · {{ model.model|title }}</title>
 <meta name="csrf" content="{{ csrf }}"><meta name="theme-color" content="#103632">
 <link rel="icon" href="/static/mark.svg"><link rel="manifest" href="/static/manifest.webmanifest">
-<link rel="stylesheet" href="/static/site.css"><script defer src="/static/app.js"></script>
+<link rel="stylesheet" href="/static/site.css"><link rel="stylesheet" href="/static/console.css"><script defer src="/static/console.js"></script><script defer src="/static/app.js"></script>
 </head>
 <body data-studio="{{ 'yes' if studio else 'no' }}">
 <header><a class="brand" href="/"><img src="/static/mark.svg" width="35" height="35" alt="">Bloodjango</a>
@@ -19,17 +19,24 @@
 <form id="login" class="panel">
 <small>BLOODJANGO / {{ model.model|upper }}</small>
 <h1 data-t="welcome"></h1>
-<label><span data-t="username"></span><input autocomplete="username" name="username" maxlength="48" required></label>
+<div id="credentials" class="stack"><label><span data-t="username"></span><input autocomplete="username" name="username" maxlength="48" required></label>
 <label><span data-t="password"></span><input type="password" name="password" autocomplete="current-password" required></label>
-<label><span data-t="otp"></span><input name="code" type="text" inputmode="numeric" pattern="[0-9]{6}" dir="ltr" maxlength="6" autocomplete="one-time-code" placeholder="000000" required></label>
-<button class="primary" data-t="login"></button><p data-t="hint"></p>
+<details id="lost"><summary data-t="lost"></summary><input name="recovery" maxlength="64" placeholder="Recovery key" autocomplete="off"></details></div>
+<div id="setup" hidden><h2 data-t="scan"></h2><img id="qr" alt="TOTP QR" width="220" height="220"><p data-t="keep"></p><code dir="ltr" id="backup"></code><label class="inline"><input type="checkbox" id="secured"><span data-t="recorded"></span></label></div>
+<label><span data-t="otp"></span><input name="code" type="text" inputmode="numeric" pattern="[0-9]{6}" dir="ltr" maxlength="6" autocomplete="one-time-code" placeholder="000000"></label>
+<button class="primary" data-t="login"></button><p id="hint" data-t="hint"></p>
 </form></main>
 {% else %}
 <div class="{{ 'workbench' if studio else '' }}">
 {% if studio %}
 <aside class="panel">
-<small>STUDIO</small><h2 data-t="studio"></h2><p id="version"></p>
+<small>STUDIO / 03</small><h2 data-t="studio"></h2><p id="version"></p>
+{% include "studio.html" %}
 <form id="design">
+<h3 data-t="presentation"></h3>
+<label><span data-t="notice"></span><input name="notice" maxlength="240"></label>
+<label><span data-t="image"></span><input type="url" name="image" maxlength="1024" placeholder="https://…"></label>
+<label><span data-t="video"></span><input type="url" name="video" maxlength="1024" placeholder="https://…"></label>
 <label>Heading<input name="title" maxlength="54" required></label>
 <label>العنوان<input name="title_ar" dir="rtl" maxlength="54" required></label>
 <label><span data-t="accent"></span><select name="accent"><option>teal</option><option>rust</option><option>blue</option><option>plum</option></select></label>
@@ -46,7 +53,7 @@
 {% if studio %}<small data-t="preview"></small>{% endif %}
 <div class="line"><div><small>{{ user.username }} · {{ user.role }}</small><h1 id="heading"></h1></div>
 {% if user.role != 'viewer' and not studio %}<button class="primary" id="new" data-t="new"></button>{% endif %}</div>
-<div class="stats" id="stats"></div>
+<section id="hero" hidden></section><div class="stats" id="stats"></div>
 <section class="panel">
 <div class="line tools">
 <h2 id="title">{{ model.model|title }}</h2>
@@ -63,7 +70,8 @@
 <div class="line foot"><button id="prev" data-t="prev"></button><span id="range"></span><button id="next" data-t="next"></button></div>
 </section>
 <section class="panel" id="journal"><h2 data-t="journal"></h2><div id="changes"></div></section>
-<footer><a href="/api/openapi.json" target="_blank" rel="noopener">OpenAPI ↗</a><span id="sync"></span></footer>
+<dialog id="keyDialog"><form id="keyForm"><h2 data-t="rotate"></h2><p data-t="keep"></p><input id="fresh" type="text" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="000000" required><button data-t="rotate"></button><code dir="ltr" id="newKey" hidden></code><p id="keyError"></p><button type="button" id="closeKey" data-t="close"></button></form></dialog>
+<footer><button id="rotate" data-t="rotate"></button><a href="/api/openapi.json" target="_blank" rel="noopener">OpenAPI ↗</a><span id="sync"></span></footer>
 </main></div>
 <dialog id="receipt"><form id="review">
 <h2 data-t="batch"></h2><p data-t="guide"></p>

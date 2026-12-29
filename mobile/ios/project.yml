@@ -1,0 +1,17 @@
+name: Bloodjango
+options:
+  deploymentTarget:
+    iOS: '16.0'
+targets:
+  Bloodjango:
+    type: application
+    platform: iOS
+    sources: [Bloodjango.swift]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.bloodjango.mobile
+        MARKETING_VERSION: 0.3.0
+        CURRENT_PROJECT_VERSION: 3
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        SWIFT_VERSION: '5.0'

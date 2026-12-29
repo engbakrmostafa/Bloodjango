@@ -18,6 +18,7 @@ let ar = localStorage.lang === "ar",
 const picked = new Map();
 const pageSize = 50;
 const labels = {
+  ...extraLabels,
   studio: ["Studio", "الاستوديو"],
   inventory: ["Inventory", "المخزون"],
   login: ["Sign in", "تسجيل الدخول"],
@@ -164,6 +165,7 @@ function route() {
   return "/api/" + schema.model;
 }
 function render() {
+  renderMedia();
   document.body.dataset.accent = layout.accent;
   document.body.classList.toggle("compact", layout.compact);
   $("heading").textContent = ar ? layout.title_ar : layout.title;
@@ -406,11 +408,12 @@ function edit(action, row) {
 }
 function applyDraft(data) {
   studioData = data;
+  drawRules(data.layout);
   layout = data.layout;
   dirty = false;
   $("version").textContent = t(data.state) + " · v" + data.version;
   const controls = $("design").elements;
-  for (const k of ["title", "title_ar", "accent"])
+  for (const k of ["title", "title_ar", "accent","notice","image","video"])
     controls[k].value = layout[k];
   for (const k of ["compact", "journal", "metrics"])
     controls[k].checked = layout[k];
@@ -465,7 +468,7 @@ function applyDraft(data) {
 }
 function updateDraft() {
   const controls = $("design").elements;
-  for (const k of ["title", "title_ar", "accent"])
+  for (const k of ["title", "title_ar", "accent","notice","image","video"])
     layout[k] = controls[k].value;
   for (const k of ["compact", "journal", "metrics"])
     layout[k] = controls[k].checked;
@@ -528,7 +531,7 @@ async function refresh() {
   render();
 }
 function live() {
-  const socket = new WebSocket("ws://" + location.host + "/events");
+  const socket = new WebSocket((location.protocol==="https:"?"wss://":"ws://") + location.host + "/events");
   socket.onopen = () => {
     $("sync").textContent = t("online");
     refresh().catch((e) => toast(e.message));
@@ -546,18 +549,9 @@ function live() {
   };
 }
 async function start() {
-  if ($("login")) {
-    $("login").onsubmit = async (e) => {
-      e.preventDefault();
-      try {
-        await api("/login", "POST", Object.fromEntries(new FormData(e.target)));
-        location.reload();
-      } catch (err) {
-        toast(err.message);
-      }
-    };
-    return;
-  }
+  if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js").catch(()=>{});
+  if($("login")){loginFlow();return}
+  keyFlow();
   $("logout").onclick = async () => {
     await api("/logout", "POST", {});
     location.replace("/");
@@ -598,6 +592,7 @@ async function start() {
   $("abandon").onclick = () => $("receipt").close();
   if (studio) {
     applyDraft(await api("/api/studio"));
+    initConsole();
     $("design").oninput = updateDraft;
     $("design").onsubmit = (e) => {
       e.preventDefault();

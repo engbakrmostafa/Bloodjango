@@ -1,0 +1,70 @@
+name: bloodjango
+x-host: &host
+  build: .
+  image: bloodjango:0.3.0
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  tmpfs: [/tmp]
+  volumes: [state:/app/.state]
+  environment:
+    BJ_ENV: production
+    BJ_ORIGIN: https://${BJ_HOST:?Set a real hostname}
+    BJ_POSTGRES_DSN_FILE: /run/secrets/dsn
+    BJ_MASTER_KEY_FILE: /run/secrets/master
+    BJ_REDIS_FILE: /run/secrets/redis_url
+  secrets: [master, dsn, redis_url]
+  depends_on:
+    postgres: {condition: service_healthy}
+    redis: {condition: service_healthy}
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+      POSTGRES_DB: bloodjango
+    secrets: [db_password, app_password]
+    volumes: [database:/var/lib/postgresql/data, "./deploy/init.sh:/docker-entrypoint-initdb.d/01-init.sh:ro"]
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U postgres -d bloodjango -h 127.0.0.1"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    secrets: [redis_conf]
+    command: ["redis-server","/run/secrets/redis_conf"]
+    healthcheck:
+      test: ["CMD-SHELL","redis-cli ping | grep -q NOAUTH"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  web:
+    <<: *host
+    restart: unless-stopped
+  worker:
+    <<: *host
+    restart: unless-stopped
+    command: ["python","manage.py","worker"]
+  edge:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      BJ_HOST: ${BJ_HOST}
+    ports: ["80:80","443:443"]
+    volumes: ["./deploy/Caddyfile:/etc/caddy/Caddyfile:ro", "certs:/data", "config:/config"]
+    depends_on: [web]
+volumes:
+  database:
+  state:
+  certs:
+  config:
+secrets:
+  master: {file: .state/deploy/master}
+  dsn: {file: .state/deploy/dsn}
+  redis_url: {file: .state/deploy/redis_url}
+  redis_conf: {file: .state/deploy/redis_conf}
+  db_password: {file: .state/deploy/db_password}
+  app_password: {file: .state/deploy/app_password}

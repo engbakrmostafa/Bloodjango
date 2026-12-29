@@ -51,7 +51,7 @@ async def request(cfg,body=None):
         check(re.fullmatch(r"http://(127\.0\.0\.1|localhost|ollama|host\.docker\.internal):[0-9]{2,5}",base),"local Ollama endpoint required")
         url=base+("/api/chat" if body else "/api/tags")
     try:
-        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=90,connect=5),trust_env=False) as http:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=180,connect=5),trust_env=False) as http:
             async with http.request("POST" if body else "GET",url,headers=headers,json=body,allow_redirects=False) as r:
                 check(r.status==200,"provider refused the request, check key and model",502)
                 raw=bytearray()
@@ -103,6 +103,6 @@ async def assist(resource,user,action,d):
         result=await request(cfg,dict(model=cfg["model"],instructions=INSTRUCTIONS,input=message,store=False,max_output_tokens=1200,text={"format":{"type":"json_object"}}))
         raw="".join(v["text"] for m in result.get("output",[]) for v in m.get("content",[]) if v.get("type")=="output_text")
     else:
-        result=await request(cfg,dict(model=cfg["model"],messages=[{"role":"system","content":INSTRUCTIONS},{"role":"user","content":message}],stream=False,format="json",options={"temperature":0,"num_predict":700}))
+        result=await request(cfg,dict(model=cfg["model"],messages=[{"role":"system","content":INSTRUCTIONS},{"role":"user","content":message}],stream=False,format="json",**({"think":False} if cfg["model"].startswith("qwen3") else {}),options={"temperature":0,"num_ctx":4096,"num_predict":500}))
         raw=result.get("message",{}).get("content")
     return dict(proposal(resource,head["layout"],raw),version=head["version"])

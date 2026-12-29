@@ -1,0 +1,17 @@
+*
+!requirements.txt
+!manage.py
+!core/
+!core/*.blood
+!bloodjango/
+!bloodjango/**/*.py
+!bloodjango/static/
+!bloodjango/templates/
+!inventory/
+!inventory/migrations/
+**/.blood
+**/__pycache__
+**/.state
+**/*.key
+**/*.env
+**/*.sqlite*

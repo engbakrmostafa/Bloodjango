@@ -135,7 +135,7 @@ with tempfile.TemporaryDirectory() as sandbox:
                 page.goto(addr + "/studio/")
                 page.wait_for_selector("#columns label")
                 page.fill("[name=title]", "Warehouse")
-                page.click("summary")
+                page.click("#design summary")
                 page.fill('#captions [data-key="name"][data-lang="0"]', "Item title")
                 page.fill('#captions [data-key="name"][data-lang="1"]', "اسم المنتج")
                 page.click("#design .primary")
