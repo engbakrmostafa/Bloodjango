@@ -45,3 +45,17 @@ jobs:
           name: desktop-linux
           path: dist/Bloodjango-Linux-amd64.deb
           if-no-files-found: error
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: bash desktop/macos/build.sh
+      - run: python3 desktop/tests/smoke.py dist/Bloodjango.app/Contents/MacOS/Bloodjango
+      - uses: actions/upload-artifact@v6
+        with:
+          name: desktop-macos
+          path: dist/Bloodjango-macOS-Universal.zip
+          if-no-files-found: error
