@@ -10,7 +10,7 @@ Define a resource once. Blood generates parameterized SQL plans, checks roles an
 
 ## Desktop preview
 
-[Windows, Linux and macOS packages](https://github.com/engbakrmostafa/Bloodjango/releases/tag/desktop-v0.1.0) · [Desktop setup and build instructions](desktop/README.md)
+[Windows, Linux and macOS packages](https://github.com/engbakrmostafa/Bloodjango/releases/tag/desktop-v0.1.1) · [Desktop setup and build instructions](desktop/README.md)
 
 On Windows, extract **Bloodjango-Inventory-Windows-x64.zip** and run **StartDesktop.cmd** with Python installed. The smaller clients open an existing HTTPS workspace or a running local inventory server. All three use native window controls and the same server-rendered screens. The standalone clients do not start a server.
 

@@ -4,11 +4,11 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bloodjango · {{ model.model|title }}</title>
 <meta name="csrf" content="{{ csrf }}"><meta name="theme-color" content="#103632">
-<link rel="icon" href="/static/mark.svg"><link rel="manifest" href="/static/manifest.webmanifest">
+<link rel="icon" href="/static/icon-192.png"><link rel="manifest" href="/static/manifest.webmanifest">
 <link rel="stylesheet" href="/static/site.css"><link rel="stylesheet" href="/static/console.css"><script defer src="/static/console.js"></script><script defer src="/static/app.js"></script>
 </head>
 <body data-studio="{{ 'yes' if studio else 'no' }}">
-<header><a class="brand" href="/"><img src="/static/mark.svg" width="35" height="35" alt="">Bloodjango</a>
+<header><a class="brand" href="/"><img src="/static/icon-192.png" width="35" height="35" alt="">Bloodjango</a>
 <nav><button id="lang">عربي</button>
 {% if user %}
 {% if user.role == 'admin' %}<a href="{{ '/' if studio else '/studio/' }}" data-t="{{ 'inventory' if studio else 'studio' }}"></a>{% endif %}

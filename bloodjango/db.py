@@ -142,7 +142,13 @@ def connect(write=False):
         db=pool().getconn()
         errors = (psycopg.IntegrityError,)
     else:
-        db = sqlite3.connect(STATE / "local.sqlite3", timeout=8)
+        try:
+            db = sqlite3.connect(STATE / "local.sqlite3", timeout=8)
+        except sqlite3.OperationalError as exc:
+            if getattr(exc, "sqlite_errorcode", 0) & 255 == sqlite3.SQLITE_CANTOPEN:
+                raise Problem(503, "Cannot open .state/local.sqlite3. Check the project location and "
+                                   "your account's Modify access to .state. Preserve the database and master.key.") from exc
+            raise
         db.row_factory = sqlite3.Row
         db.create_aggregate("bj_exact", 2, ExactSum)
         db.execute("PRAGMA foreign_keys=ON")
@@ -204,9 +210,28 @@ def changes(old, new):
         yield plan("add", "admin", dict(new, fields=new["fields"][: i + 1]))
 
 
+def _windows_admin():
+    if os.name != "nt":
+        return False
+    from ctypes import windll
+    return bool(windll.shell32.IsUserAnAdmin())
+
+
+def _prepare_local_state():
+    # Python's private Windows ACL can grant an elevated token access
+    # through Administrators while excluding the same user's desktop token.
+    try:
+        if not STATE.exists() and _windows_admin() and os.getenv("BJ_ENV") != "production":
+            raise Problem(503, "First setup requires a normal Windows session. "
+                               "Close this window and start Bloodjango without Run as administrator.")
+        STATE.mkdir(exist_ok=True, mode=0o700)
+    except PermissionError as exc:
+        raise Problem(503, "Cannot access the private .state folder. Check your account permissions.") from exc
+
+
 def migrate():
     if not PG:
-        STATE.mkdir(exist_ok=True, mode=0o700)
+        _prepare_local_state()
     entries = history()
     check(entries and schema(entries[-1]) == schema(), "run makemigrations first")
     with connect(True) as c:

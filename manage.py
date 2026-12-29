@@ -246,6 +246,8 @@ def main():
             if os.name == "nt":
                 subprocess.run(["chcp.com", "65001"], capture_output=True)
                 sys.stdout.reconfigure(encoding="utf-8")
+            print("First setup - create the password for admin. Typing is hidden.")
+            print("Then sign in with the code field blank to set up your authenticator.")
             enroll("admin", "admin")
             if os.name == "nt":
                 subprocess.run(["cmd.exe", "/c", "cls"])

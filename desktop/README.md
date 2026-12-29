@@ -1,8 +1,8 @@
-# Bloodjango Desktop 0.1.0
+# Bloodjango Desktop 0.1.1
 
 Open a single Inventory and Studio workspace in a desktop window. Changes to published fields, media, layout and rules come from the server. Desktop controls use WinForms on Windows, GTK on Linux and AppKit on macOS. The screens themselves use WebView2, WebKitGTK and WKWebView respectively. All three clients work with the 0.3.0 backend, English and Arabic.
 
-[Download packages and checksums](https://github.com/engbakrmostafa/Bloodjango/releases/tag/desktop-v0.1.0)
+[Download packages and checksums](https://github.com/engbakrmostafa/Bloodjango/releases/tag/desktop-v0.1.1)
 
 | Package | How to start |
 | --- | --- |
@@ -10,6 +10,12 @@ Open a single Inventory and Studio workspace in a desktop window. Changes to pub
 | Bloodjango-Windows-x64.zip | Extract and run Bloodjango.exe alongside its DLLs. Requires .NET Framework 4.8 and Microsoft Edge WebView2 Runtime. The client can connect to an existing server. |
 | Bloodjango-Linux-amd64.deb | Install on Ubuntu 24.04 x64 with `sudo apt install ./Bloodjango-Linux-amd64.deb`. Start Bloodjango from the application menu or run `bloodjango-desktop`. |
 | Bloodjango-macOS-Universal.zip | Extract Bloodjango.app for macOS 13 or newer on Apple silicon or Intel. The test bundle is ad hoc signed. It has no Apple notarization and Gatekeeper may block it. A developer can build from source on a Mac with Xcode. |
+
+## Windows setup and database access
+
+Start the local example from Explorer under your usual Windows account. Keep the extracted project in a private, writable directory. Launching a fresh project as administrator can create a private .state directory that the normal desktop session cannot open. Bloodjango checks for this before first setup.
+
+If an earlier installation reports a database access error, close the app and preserve the entire .state directory, including local.sqlite3 and master.key. Have the owner verify the directory and its contents, then restore Modify access for the intended local account only. Never delete the directory or replace the key to fix a permissions problem. The database and key belong together.
 
 ## Connect
 

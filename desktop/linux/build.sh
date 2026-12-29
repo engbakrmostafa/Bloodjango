@@ -20,7 +20,7 @@ Categories=Office;Database;
 ENTRY
 cat > "$dir/DEBIAN/control" <<EOF
 Package: bloodjango-desktop
-Version: 0.1.0
+Version: 0.1.1
 Architecture: $(dpkg --print-architecture)
 Maintainer: Bakr Mostafa <230121304+engbakrmostafa@users.noreply.github.com>
 Depends: libwebkit2gtk-4.1-0, libglib2.0-0 (>= 2.66), libgtk-3-0 (>= 3.24), libc6 (>= 2.35)
