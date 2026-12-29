@@ -104,6 +104,11 @@ def serve(mcp_mode=False):
                     revoke(token or "")
                     token = None
                     result = True
+                elif method in ("assistant.models", "assistant.chat"):
+                    import asyncio
+                    from .assistant import assist
+                    user=identity(token, "stdio")
+                    result=asyncio.run(assist(service,user,method.split(".")[1],d))
                 else:
                     result = service.act(identity(token, "stdio"), method, d)
             ans["result"] = result

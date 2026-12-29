@@ -251,6 +251,7 @@ def migrate():
                     c.execute(sql)
                 c.execute("INSERT INTO bj_migrations VALUES(?,?,?)", (APP, i, digest))
             old = new
+        previous=c.one("SELECT definition FROM bj_models WHERE app=?",(APP,))
         c.execute(
             "INSERT INTO bj_models(model,app,definition) VALUES(?,?,?) ON CONFLICT(model) DO UPDATE SET definition=excluded.definition WHERE bj_models.app=excluded.app",
             (old["model"], APP, packed(old)),
@@ -260,8 +261,13 @@ def migrate():
             == APP,
             "model name in use",
         )
-        extra=c.all("SELECT definition FROM bj_designs WHERE app=? ORDER BY field",(APP,))
+        extra=c.all("SELECT field,definition FROM bj_designs WHERE app=? ORDER BY field",(APP,))
         if extra:
+            # Preserve Studio creation order across restarts and workspace exports.
+            if previous:
+                fields=json.loads(previous["definition"])["fields"]
+                order={f["name"]:i for i,f in enumerate(fields)}
+                extra.sort(key=lambda f:order.get(f["field"],len(order)))
             old=dict(old,fields=old["fields"]+[json.loads(f["definition"]) for f in extra])
             plan("schema","admin",old)
             c.execute("UPDATE bj_models SET definition=? WHERE app=?",(packed(old),APP))

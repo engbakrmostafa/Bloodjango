@@ -108,3 +108,15 @@ After stdio authentication, the same operations are available with bounded argum
 ## Login protocol
 
 POST /login with username and password. A pending account receives enroll, challenge, qr and recovery. Display these in memory only. POST challenge and code to the same URL to establish the session. An enrolled user receives otp when the code is empty. Send the credentials again with the code. To replace a lost authenticator, include recovery with the credentials and finish the new challenge. Only successful setup replaces the previous authenticator, recovery key and existing sessions. No native app needs to store the authenticator seed.
+
+## Studio and AI over stdio
+
+Authenticate as an administrator using a protected local pipe. Configure the provider in Studio. The same prompt and policy checks apply in this adapter. For OpenAI set consent to true only after confirming sharing of the prompt and schema metadata.
+
+```json
+{"id":10,"method":"assistant.models","params":{}}
+{"id":11,"method":"assistant.chat","params":{"prompt":"Propose a rule rejecting stock below four","consent":false}}
+{"id":12,"method":"studio.export","params":{}}
+```
+
+The assistant returns a proposal. Save and publish changes explicitly in Studio. The read-only MCP interface cannot call these methods.

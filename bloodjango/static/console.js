@@ -10,7 +10,7 @@ const extraLabels={
   database:["Database fields","حقول قاعدة البيانات"],permanent:["New columns start at zero. Applying a migration is permanent.","يبدأ الحقل الجديد بصفر. الإضافة دائمة."],
   inspect:["Preview migration","معاينة الترحيل"],verify:["Type the field name to confirm","اكتب اسم الحقل للتأكيد"],commit:["Add column","إضافة الحقل"],
   automation:["Background jobs","مهام الخلفية"],runReport:["Queue catalog report","جدولة تقرير المخزون"],reload:["Refresh jobs","تحديث المهام"],
-  transfer:["Workspace transfer","نقل بين المساحات"],onlyLayout:["Transfers saved layouts, public media URLs and rules to a matching schema. Check the URLs before importing.","ينقل التصميم المحفوظ وروابط الوسائط العامة والقواعد إلى نفس بنية البيانات. راجع الروابط أولًا."],
+  transfer:["Workspace transfer","نقل بين المساحات"],onlyLayout:["Transfer a saved layout, public media links and rules. Review missing numeric columns one at a time.","انقل التصميم والوسائط والقواعد. راجع كل حقل رقمي ناقص قبل إضافته."],
   export:["Export design","تصدير التصميم"],import:["Import as private draft","استيراد كمسودة خاصة"],
   presentation:["Presentation","المظهر"],notice:["Announcement","إعلان"],image:["Public image URL","رابط صورة عامة"],video:["Public video URL","رابط فيديو عام"],
   review:["Review proposal","مراجعة الاقتراح"],unsavedFirst:["Save your current draft first.","احفظ المسودة الحالية أولًا."],
@@ -153,7 +153,13 @@ async function initConsole(){
    if(dirty)throw Error(t("unsavedFirst"));const f=$("import").files[0];if(!f||f.size>100000)throw Error("Invalid file");
    const bundle=JSON.parse(await f.text());
    if(!confirm(t("import")+"?\n"+[bundle.layout?.image,bundle.layout?.video].filter(Boolean).join("\n")))return;
-   applyDraft(await control("import",{bundle,version:studioData.version}));render()
+   const result=await control("import",{bundle,version:studioData.version});
+   if(result.requires){
+     showPlan(result.requires);
+     toast(ar?"راجع الحقل. بعد إضافته أعد استيراد الملف.":"Review this column. After adding it, import the file again.");
+     $("import").value="";return
+   }
+   applyDraft(result);render()
  });
  async function jobs(){renderJobs((await api("/api/control/status")).jobs)}
  async function queue(state){await control("job",{kind:"report",params:{state}});await jobs();toast(t("saved"))}

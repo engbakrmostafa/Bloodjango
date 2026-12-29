@@ -14,7 +14,7 @@ Publish an inventory layout once in Studio. The web page, installable PWA and mo
 1. Start a private HTTPS staging workspace using the [operations guide](../docs/production.md). Use a trusted domain and valid certificate. Loopback on the phone points to the phone itself.
 2. Enter the exact origin on the phone, for example https://inventory.example.org. Complete sign-in. A new account must enroll an authenticator before accessing any data. For a single-phone setup, complete the QR step first in a desktop browser.
 3. In Studio, change the heading and column order, save a draft, then publish. Reopen the inventory or refresh the native list. Android and iOS read the published layout and first 50 records via GET /api/screen using the authenticated session. HarmonyOS reads up to 50 visible table rows from the current inventory screen. Return to the web screen to edit or see other pages.
-4. To move the design to another deployment, export the saved design, review the JSON and import it into a matching workspace. Check the draft before publishing. The format includes layout, media URLs and business rules. It excludes inventory, media binaries, accounts, sessions and provider credentials.
+4. To move the design to another deployment, export the saved design, review the JSON and import it into a workspace with the same base model. For missing Studio numeric columns, review the SQL, confirm one name and import again. Each column addition is permanent. An incompatible model is rejected. Check the draft before publishing. The format includes layout, media URLs and business rules. It excludes inventory, media binaries, accounts, sessions and provider credentials.
 
 ## Build notes
 

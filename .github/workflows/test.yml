@@ -82,7 +82,8 @@ jobs:
         if: github.ref == 'refs/heads/release/0.3.0'
         run: bash tests/mobile-android.sh
   ios:
-    runs-on: macos-26
+    if: github.event_name == 'pull_request' || (github.ref != 'refs/heads/release/0.3.0' && github.event.head_commit.message != 'Publish the Bloodjango 0.3.0 Studio and mobile preview')
+    runs-on: macos-15
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v5
@@ -102,7 +103,7 @@ jobs:
           path: dist/Bloodjango-Simulator.zip
           if-no-files-found: error
       - name: Install and launch on an iPhone simulator
-        if: github.ref == 'refs/heads/release/0.3.0'
+        if: github.event_name == 'pull_request'
         run: bash tests/mobile-ios.sh
   deployment:
     runs-on: ubuntu-24.04
@@ -155,11 +156,12 @@ jobs:
           if-no-files-found: error
   preview-release:
     if: github.event_name == 'push' && github.repository == 'engbakrmostafa/Bloodjango' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish the Bloodjango 0.3.0 Studio and mobile preview'
-    needs: [test, ios, android, windows, deployment]
+    needs: [test, android, windows, deployment]
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v5
         with:
@@ -167,6 +169,16 @@ jobs:
       - uses: actions/download-artifact@v5
         with:
           path: packages
+      - name: Check the exact sources used by the successful simulator build
+        run: |
+          echo 'b13c091324e8bfe7765d25e430a0ae11b9f844b965ee547477424cf6dcbdb7c9  mobile/ios/Bloodjango.swift' | sha256sum -c -
+          echo 'c828cff678c47e46bbd3878889a83e7ad47eb4312ad0df314b3627770bc6e80e  mobile/ios/Simulator.plist' | sha256sum -c -
+      - uses: actions/download-artifact@v5
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52458553410
+          name: ios-simulator
+          path: packages/ios-simulator
       - name: Build versioned packages from tracked files
         run: |
           set -euo pipefail

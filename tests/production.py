@@ -169,6 +169,40 @@ class Gates(unittest.TestCase):
         self.assertEqual(Resources(db.ready()).act(reader,"get",row)["cost"],0)
         with self.assertRaises(db.Problem):studio.add_field(r,admin,dict(data,confirm="cost",version=preview["version"]))
 
+    def test_zz_portable_fields_require_review(self):
+        r=self.resource
+        if not any(f["name"]=="cost" for f in r.fields):
+            cost=studio.preview_model(r.m,dict(name="cost",kind="money"))
+            studio.add_field(r,admin,dict(cost["field"],confirm="cost",version=cost["version"]))
+            r=Resources(db.ready())
+        plan=studio.preview_model(r.m,dict(name="aisle",kind="integer"))
+        studio.add_field(r,admin,dict(plan["field"],confirm="aisle",version=plan["version"]))
+        r=Resources(db.ready())
+        bundle=studio.transfer(r,admin,"export",{})
+        self.assertEqual([item["name"] for item in bundle["extensions"]],["cost","aisle"])
+        db.migrate()
+        self.assertEqual(db.ready(),r.m)
+        # A fresh destination has only the base columns. Preview must not change it.
+        with tempfile.TemporaryDirectory() as dst:
+            with patch.object(db,"STATE",Path(dst)):
+                db.migrate()
+                dest=Resources(db.ready())
+                for name in ("cost","aisle"):
+                    head=dest.studio(admin,"read",{})
+                    body=dict(bundle=bundle,version=head["version"])
+                    spec=studio.transfer(dest,admin,"import",body)["requires"]
+                    self.assertEqual(spec["field"]["name"],name)
+                    self.assertEqual(dest.m,db.ready())
+                    studio.add_field(dest,admin,dict(spec["field"],confirm=name,version=spec["version"]))
+                    dest=Resources(db.ready())
+                self.assertEqual(studio.transfer(dest,admin,"import",body)["state"],"draft")
+                self.assertEqual(dest.act(reader,"list",{}),[])
+                with db.connect() as c:
+                    for table in ("bj_users","bj_ai","bj_recovery","bj_sessions"):
+                        self.assertEqual(c.all("SELECT * FROM "+table),[])
+                bundle["extensions"][0]["kind"]="text"
+                with self.assertRaises(db.Problem):studio.transfer(dest,admin,"import",body)
+
 class WebGuards(unittest.IsolatedAsyncioTestCase):
     async def test_viewer_screen_and_403(self):
         client=TestClient(TestServer(web.make_app(8877)))

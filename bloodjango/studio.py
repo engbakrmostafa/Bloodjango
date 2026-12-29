@@ -68,8 +68,34 @@ def transfer(resource,user,op,d):
     signature=fingerprint(packed(resource.m))
     if op=="export":
         head=resource.studio(user,"read",{})
-        return {"format":"bloodjango/v1","schema":signature,"layout":head["layout"]}
+        bundle={"format":"bloodjango/v1","schema":signature,"layout":head["layout"]}
+        with connect() as c:
+            designed={x["field"] for x in c.all("SELECT field FROM bj_designs WHERE app=?",(APP,))}
+        if designed:
+            fields=[f for f in resource.fields if f["name"] in designed]
+            base=dict(resource.m,fields=[f for f in resource.fields if f["name"] not in designed])
+            bundle.update(format="bloodjango/v2",base=fingerprint(packed(base)),extensions=fields)
+        return bundle
     bundle=d.get("bundle")
+    if isinstance(bundle,dict) and bundle.get("format")=="bloodjango/v2":
+        check(set(bundle)=={"format","base","schema","layout","extensions"},"invalid transfer")
+        with connect() as c:
+            designed={x["field"] for x in c.all("SELECT field FROM bj_designs WHERE app=?",(APP,))}
+        base=dict(resource.m,fields=[f for f in resource.fields if f["name"] not in designed])
+        check(fingerprint(packed(base))==bundle["base"],"different base model",409)
+        fields=bundle["extensions"]
+        check(type(fields) is list and 0<len(fields)<=64,"invalid extensions")
+        model=base
+        for field in fields:
+            check(isinstance(field,dict),"invalid extension")
+            spec=preview_model(model,field)
+            check(packed(spec["field"])==packed(field),"invalid column definition")
+            model=dict(model,fields=[*model["fields"],field])
+        check(fingerprint(packed(model))==bundle["schema"] and model["fields"][:len(resource.fields)]==resource.fields,"different field order or schema",409)
+        check_layout(bundle["layout"],model)
+        if signature!=bundle["schema"]:
+            return {"requires":preview_model(resource.m,model["fields"][len(resource.fields)])}
+        bundle={"format":"bloodjango/v1","schema":signature,"layout":bundle["layout"]}
     check(type(bundle) is dict and set(bundle)=={"format","schema","layout"} and
         bundle["format"]=="bloodjango/v1" and bundle["schema"]==signature,"different schema or format",409)
     view=check_layout(bundle["layout"],resource.m)
