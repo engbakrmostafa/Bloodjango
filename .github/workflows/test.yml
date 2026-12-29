@@ -1,0 +1,27 @@
+name: Local stack checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install the pinned Linux toolchain
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/blood"
+          cd "$RUNNER_TEMP/blood"
+          curl -fLsS https://github.com/anomalyco/blood/releases/download/v0.0.26/blood-0.0.26-linux-x86_64.tar.gz -o tool.tar.gz
+          echo '48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6  tool.tar.gz' | sha256sum -c -
+          tar xzf tool.tar.gz
+          echo "$PWD" >> "$GITHUB_PATH"
+      - run: python -m pip install -r requirements.txt
+      - run: python manage.py build
+      - run: python manage.py test

@@ -1,0 +1,5 @@
+Package {
+    name: "bloodjango"
+    version: "0.1.0"
+    entry: "bloodjango.main"
+}

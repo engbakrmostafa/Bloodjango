@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bloodjango · {{ model.model|title }}</title>
+<meta name="csrf" content="{{ csrf }}"><meta name="theme-color" content="#103632">
+<link rel="icon" href="/static/mark.svg"><link rel="manifest" href="/static/manifest.webmanifest">
+<link rel="stylesheet" href="/static/site.css"><script defer src="/static/app.js"></script>
+</head>
+<body data-studio="{{ 'yes' if studio else 'no' }}">
+<header><a class="brand" href="/"><img src="/static/mark.svg" width="35" height="35" alt="">Bloodjango</a>
+<nav><button id="lang">عربي</button>
+{% if user %}
+{% if user.role == 'admin' %}<a href="{{ '/' if studio else '/studio/' }}" data-t="{{ 'inventory' if studio else 'studio' }}"></a>{% endif %}
+<button id="logout" data-t="logout"></button>{% endif %}</nav></header>
+<div id="toast" role="status" hidden></div>
+{% if not user %}
+<main class="entry">
+<form id="login" class="panel">
+<small>BLOODJANGO / {{ model.model|upper }}</small>
+<h1 data-t="welcome"></h1>
+<label><span data-t="username"></span><input autocomplete="username" name="username" maxlength="48" required></label>
+<label><span data-t="password"></span><input type="password" name="password" autocomplete="current-password" required></label>
+<label><span data-t="otp"></span><input name="code" type="text" inputmode="numeric" pattern="[0-9]{6}" dir="ltr" maxlength="6" autocomplete="one-time-code" placeholder="000000" required></label>
+<button class="primary" data-t="login"></button><p data-t="hint"></p>
+</form></main>
+{% else %}
+<div class="{{ 'workbench' if studio else '' }}">
+{% if studio %}
+<aside class="panel">
+<small>STUDIO</small><h2 data-t="studio"></h2><p id="version"></p>
+<form id="design">
+<label>Heading<input name="title" maxlength="54" required></label>
+<label>العنوان<input name="title_ar" dir="rtl" maxlength="54" required></label>
+<label><span data-t="accent"></span><select name="accent"><option>teal</option><option>rust</option><option>blue</option><option>plum</option></select></label>
+{% for key in ['metrics','journal','compact'] %}
+<label class="inline"><input type="checkbox" name="{{ key }}"><span data-t="{{ key }}"></span></label>{% endfor %}
+<h3 data-t="columns"></h3><div id="columns"></div>
+<button class="primary" data-t="saveDraft"></button>
+<button id="publish" type="button" data-t="publish"></button>
+</form>
+<form id="rollback"><label><span data-t="versions"></span><select id="saved"></select></label><button data-t="restore"></button></form>
+</aside>{% endif %}
+<main id="main">
+{% if studio %}<small data-t="preview"></small>{% endif %}
+<div class="line"><div><small>{{ user.username }} · {{ user.role }}</small><h1 id="heading"></h1></div>
+{% if user.role != 'viewer' and not studio %}<button class="primary" id="new" data-t="new"></button>{% endif %}</div>
+<div class="stats" id="stats"></div>
+<section class="panel">
+<div class="line"><h2 id="title">{{ model.model|title }}</h2><input id="search" type="search" aria-label="Filter"></div>
+<div class="scroll"><table><thead id="labels"></thead><tbody id="body"></tbody></table></div>
+<p id="empty" data-t="empty" hidden></p>
+<div class="line foot"><button id="prev" data-t="prev"></button><span id="range"></span><button id="next" data-t="next"></button></div>
+</section>
+<section class="panel" id="journal"><h2 data-t="journal"></h2><div id="changes"></div></section>
+<footer><a href="/api/openapi.json" target="_blank" rel="noopener">OpenAPI ↗</a><span id="sync"></span></footer>
+</main></div>
+<dialog id="dialog"><form id="edit"><h2 id="operation"></h2><div id="inputs"></div><p id="error" role="alert"></p>
+<div class="line"><button type="button" id="cancel" data-t="cancel"></button><button class="primary" id="confirm" data-t="save"></button></div></form></dialog>
+{% endif %}
+</body></html>

@@ -1,0 +1,10 @@
+{
+  "model": "product",
+  "fields": [
+    {"name":"sku", "kind":"text","limit":40,"unique":true},
+    {"name":"name", "kind":"text","limit":160,"unique":false},
+    {"name":"stock", "kind":"stock","limit":100000000,"unique":false},
+    {"name":"reorder", "kind":"integer","limit":100000000,"unique":false},
+    {"name":"price", "kind":"money","limit":999999900,"unique":false}
+  ]
+}

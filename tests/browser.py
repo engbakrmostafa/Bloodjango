@@ -1,0 +1,100 @@
+"""Optional Playwright test, isolated from any existing database."""
+
+import os
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+from playwright.sync_api import expect, sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+with tempfile.TemporaryDirectory() as sandbox:
+    os.environ["BJ_PROJECT"] = sandbox
+    os.environ.pop("BJ_POSTGRES_DSN", None)
+    os.environ["BJ_APP"] = "inventory"
+    shutil.copytree(ROOT / "inventory", Path(sandbox) / "inventory")
+    import pyotp
+
+    from bloodjango import auth, db
+    from manage import seed
+
+    db.migrate()
+    seed()
+    key = pyotp.random_base32()
+    pwd = secrets.token_urlsafe(32)
+    auth.create_user("operator", "admin", pwd, key, -1)
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    proc = subprocess.Popen(
+        [sys.executable, "manage.py", "runserver", "--port", str(port)], cwd=ROOT
+    )
+    try:
+        with sync_playwright() as p:
+            b = p.chromium.launch()
+            page = b.new_page(viewport={"width": 1280, "height": 900})
+            page.set_default_timeout(6000)
+            errors = []
+            page.on("pageerror", lambda exc: errors.append(str(exc)))
+            addr = "http://127.0.0.1:" + str(port)
+            for i in range(50):
+                try:
+                    page.goto(addr)
+                    break
+                except Exception:
+                    time.sleep(0.2)
+            page.fill("[name=username]", "operator")
+            page.fill("[name=password]", pwd)
+            page.fill("[name=code]", pyotp.TOTP(key).now())
+            page.click("#login button")
+            expect(page.locator("#body tr")).to_have_count(6)
+            if os.getenv("BJ_SHOTS"):
+                page.screenshot(
+                    path=os.path.join(os.environ["BJ_SHOTS"], "desktop.png"),
+                    full_page=True,
+                )
+            page.click("#new")
+            for k, v in dict(
+                name="Travel case", sku="TR-12", stock="3", reorder="2", price="35.10"
+            ).items():
+                page.fill("#edit [name=" + k + "]", v)
+            page.click("#confirm")
+            expect(page.locator("#body")).to_contain_text("TR-12")
+            page.locator("#body tr").first.locator("button").first.click()
+            page.fill("[name=delta]", "-1")
+            page.click("#confirm")
+            expect(page.locator("#body tr").first.locator(".low")).to_have_text("2")
+            page.goto(addr + "/studio/")
+            page.wait_for_selector("#columns label")
+            page.fill("[name=title]", "Warehouse")
+            page.click("#design .primary")
+            expect(page.locator("#publish")).to_be_enabled()
+            page.click("#publish")
+            expect(page.locator("#version")).to_contain_text("Published")
+            page.goto(addr)
+            expect(page.locator("#heading")).to_have_text("Warehouse")
+            page.set_viewport_size({"width": 390, "height": 844})
+            page.click("#lang")
+            expect(page.locator("html")).to_have_attribute("dir", "rtl")
+            expect(page.locator("#body tr")).to_have_count(7)
+            assert page.evaluate(
+                "document.documentElement.scrollWidth <= window.innerWidth"
+            )
+            if os.getenv("BJ_SHOTS"):
+                page.screenshot(path=os.path.join(os.environ["BJ_SHOTS"], "mobile.png"))
+            page.click("#logout")
+            page.wait_for_selector("#login")
+            assert not errors, errors
+            b.close()
+            print(
+                "Browser OK: TOTP, create, stock, private preview, publish, RTL 390, logout"
+            )
+    finally:
+        proc.terminate()
+        proc.wait(timeout=10)

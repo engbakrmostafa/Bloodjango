@@ -1,0 +1,157 @@
+namespace bloodjango
+
+// The host supplies identity and values. It never supplies SQL fragments.
+@derive(std.Json)
+struct Field { name: str, kind: str, limit: u64, unique: bool }
+
+@derive(std.Json)
+struct Request {
+    op: str, role: str, model: str, fields: Vec<Field>, values: Vec<str>, dialect: str
+}
+
+@derive(std.Json)
+struct Plan { status: u64, sql: str, error: str }
+
+fn invalid(message: str) -> Plan {
+    Plan { status: 422, sql: "", error: message.clone() }
+}
+
+fn ok(query: str) -> Plan { Plan { status: 200, sql: query.clone(), error: "" } }
+
+fn identifier(s: str) -> bool {
+    if s.len() == 0 || s.len() > 40 { return false }
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c >= 97 && c <= 122 { continue }
+        if i > 0 && (c == 95 || (c >= 48 && c <= 57)) { continue }
+        return false
+    }
+    true
+}
+
+fn allowed(role: str, op: str) -> bool {
+    if role == "admin" { return true }
+    if role != "editor" && role != "viewer" { return false }
+    if op == "get" || op == "list" || op == "schema" { return true }
+    role == "editor" && (op == "create" || op == "edit" || op == "adjust")
+}
+
+fn column(f: Field) -> str {
+    let k = f.name
+    let n = f.limit
+    let sql = if f.kind == "text" {
+        "${k} TEXT NOT NULL CHECK(length(${k}) BETWEEN 1 AND ${n})"
+    } else {
+        "${k} BIGINT NOT NULL DEFAULT 0 CHECK(${k} BETWEEN 0 AND ${n})"
+    }
+    if f.unique { sql.push(" UNIQUE") }
+    sql
+}
+
+fn valid(f: Field, v: str) -> bool {
+    if f.kind == "text" { return !v.trim().is_empty() && v.len() <= f.limit }
+    if v.is_empty() || v.len() > 15 { return false }
+    let n: u64 = 0
+    for i in 0..v.len() {
+        let digit = v.byte(i)
+        if digit < 48 || digit > 57 { return false }
+        n = n * 10 + digit.to_u64() - 48
+    }
+    n <= f.limit
+}
+
+fn plan(r: Request) -> Plan {
+    if !allowed(r.role, r.op) { return Plan { status: 403, sql: "", error: "forbidden" } }
+    if !identifier(r.model) || r.fields.is_empty() || r.fields.len() > 64 { return invalid("model") }
+    let table = "record_${r.model}"
+    let cols: Vec<str> = []
+    let defs: Vec<str> = []
+    let slots: Vec<str> = []
+    let edits: Vec<str> = []
+    let stock: str = ""
+    let writing = r.op == "create" || r.op == "edit"
+    if writing && r.values.len() != r.fields.len() { return invalid("fields") }
+    for i in 0..r.fields.len() {
+        let f = r.fields[i]
+        let k = f.name
+        if !identifier(k) || cols.contains(k) || k == "id" || k == "revision" { return invalid("identifier") }
+        if f.kind != "text" && f.kind != "stock" && f.kind != "money" && f.kind != "integer" { return invalid("kind") }
+        if f.limit < 1 || f.limit > 999999999999999 { return invalid("range") }
+        if writing && !valid(f, r.values[i]) { return invalid(k) }
+        if f.kind == "stock" {
+            if !stock.is_empty() { return invalid("multiple stock fields") }
+            stock = k.clone()
+        }
+        cols.push(k.clone())
+        defs.push(column(f))
+        slots.push("?")
+        edits.push("${k}=?")
+    }
+    let names = std.text.join(cols, ",")
+    let select = "SELECT id,revision,${names} FROM ${table}"
+    let id = if r.dialect == "postgres" { "BIGSERIAL PRIMARY KEY" } else { "INTEGER PRIMARY KEY AUTOINCREMENT" }
+    let columns = std.text.join(defs, ",")
+    let last = defs[defs.len()-1]
+    let placeholders = std.text.join(slots, ",")
+    let assignments = std.text.join(edits, ",")
+    if r.op == "init" { return ok("CREATE TABLE ${table} (id ${id},revision BIGINT NOT NULL DEFAULT 1,${columns})") }
+    if r.op == "add" { return ok("ALTER TABLE ${table} ADD COLUMN ${last}") }
+    if r.op == "create" { return ok("INSERT INTO ${table} (${names}) VALUES (${placeholders}) RETURNING *") }
+    if r.op == "edit" { return ok("UPDATE ${table} SET ${assignments},revision=revision+1 WHERE id=? AND revision=? RETURNING *") }
+    if r.op == "delete" { return ok("DELETE FROM ${table} WHERE id=? AND revision=? RETURNING *") }
+    if r.op == "get" { return ok("${select} WHERE id=?") }
+    if r.op == "list" { return ok("${select} ORDER BY id DESC LIMIT ? OFFSET ?") }
+    if r.op == "adjust" && !stock.is_empty() {
+        return ok("UPDATE ${table} SET ${stock}=${stock}+?,revision=revision+1 WHERE id=? AND revision=? AND ${stock}+?>=0 RETURNING *")
+    }
+    if r.op == "schema" || r.op == "studio" { return ok("") }
+    invalid("operation")
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let input = std.sys.Stdio.read_all_bytes(262144)?.to_str()?
+    let req = std.json.decode<Request>(input)?
+    let result = plan(req)
+    std.sys.Stdio.write_out(std.json.encode(result))?
+    std.sys.Stdio.write_out("\n")?
+}
+
+test "read-only role" {
+    assert allowed("viewer", "get")
+    assert !allowed("viewer", "edit")
+    assert !allowed("editor", "delete")
+    assert !allowed("unknown", "list")
+}
+
+test "identifier safety" {
+    assert identifier("price_egp")
+    assert !identifier("a;drop")
+    assert !identifier("1")
+}
+test "stock bounds" {
+    let f = Field { name: "qty", kind: "stock", limit: 100, unique: false }
+    assert valid(f, "0") && valid(f, "100")
+    assert !valid(f, "101") && !valid(f, "-1") && !valid(f, "1.3")
+}
+
+test "no field values in the SQL plan" {
+    let r = Request {
+        op: "create", role: "editor", model: "item",
+        fields: [Field {name: "title", kind: "text", limit: 80, unique: false}],
+        values: ["O'Brien"], dialect: "sqlite"
+    }
+    let result = plan(r)
+    assert result.status == 200
+    assert result.sql == "INSERT INTO record_item (title) VALUES (?) RETURNING *"
+}
+
+test "withdrawals are guarded in the database" {
+    let r = Request {
+        op: "adjust", role: "editor", model: "part",
+        fields: [Field {name: "qty", kind: "stock", limit: 1000, unique: false}],
+        values: [], dialect: "postgres"
+    }
+    let result = plan(r)
+    assert result.status == 200
+    assert result.sql.contains("revision=? AND qty+?>=0")
+}
