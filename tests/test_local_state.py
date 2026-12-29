@@ -14,19 +14,26 @@ class PrivateState(unittest.TestCase):
             state = Path(folder) / ".state"
             with patch.object(db, "STATE", state), patch.object(db, "_windows_admin", return_value=True), patch.dict(db.os.environ, BJ_ENV="development"):
                 with self.assertRaisesRegex(db.Problem, "normal Windows session"):
-                    db._prepare_local_state()
+                    db._prepare_local_state(local_setup=True)
                 self.assertFalse(state.exists())
+
+    def test_isolated_windows_jobs_can_create_their_own_state(self):
+        with tempfile.TemporaryDirectory() as folder:
+            state = Path(folder) / ".state"
+            with patch.object(db, "STATE", state), patch.object(db, "_windows_admin", return_value=True):
+                db._prepare_local_state(local_setup=False)
+                self.assertTrue(state.is_dir())
 
     def test_user_setup_and_existing_state(self):
         with tempfile.TemporaryDirectory() as folder:
             state = Path(folder) / ".state"
             with patch.object(db, "STATE", state):
                 with patch.object(db, "_windows_admin", return_value=False):
-                    db._prepare_local_state()
+                    db._prepare_local_state(local_setup=True)
                 key = state / "master.key"
                 key.write_bytes(b"test")
                 with patch.object(db, "_windows_admin", return_value=True):
-                    db._prepare_local_state()
+                    db._prepare_local_state(local_setup=True)
                 self.assertEqual(key.read_bytes(), b"test")
 
     def test_inaccessible_database_preserves_existing_files(self):

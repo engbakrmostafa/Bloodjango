@@ -198,7 +198,7 @@ def main():
     elif a.cmd == "makemigrations":
         print("Created migration" if make() else "No changes")
     elif a.cmd == "migrate":
-        migrate()
+        migrate(local_setup=True)
         print("Schema current")
     elif a.cmd == "seed":
         seed()
@@ -237,7 +237,7 @@ def main():
         from bloodjango.auth import enroll
         from bloodjango.web import start
 
-        migrate()
+        migrate(local_setup=True)
         with connect() as c:
             first = not c.one("SELECT username FROM bj_users WHERE role='admin'")
         if first:

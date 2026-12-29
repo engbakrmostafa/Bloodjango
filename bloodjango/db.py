@@ -217,11 +217,11 @@ def _windows_admin():
     return bool(windll.shell32.IsUserAnAdmin())
 
 
-def _prepare_local_state():
+def _prepare_local_state(*, local_setup):
     # Python's private Windows ACL can grant an elevated token access
     # through Administrators while excluding the same user's desktop token.
     try:
-        if not STATE.exists() and _windows_admin() and os.getenv("BJ_ENV") != "production":
+        if local_setup and not STATE.exists() and _windows_admin() and os.getenv("BJ_ENV") != "production":
             raise Problem(503, "First setup requires a normal Windows session. "
                                "Close this window and start Bloodjango without Run as administrator.")
         STATE.mkdir(exist_ok=True, mode=0o700)
@@ -229,9 +229,9 @@ def _prepare_local_state():
         raise Problem(503, "Cannot access the private .state folder. Check your account permissions.") from exc
 
 
-def migrate():
+def migrate(*, local_setup=False):
     if not PG:
-        _prepare_local_state()
+        _prepare_local_state(local_setup=local_setup)
     entries = history()
     check(entries and schema(entries[-1]) == schema(), "run makemigrations first")
     with connect(True) as c:
